@@ -1,0 +1,4 @@
+{
+    // 原 "r.lsp.promptToInstall" 是 R 语言扩展的残留配置，与本项目无关，已移除。
+    // Android 资源与清单的校验交给 redhat.vscode-xml，编译与 Lint 以 ./gradlew 结果为准。
+}

@@ -1,0 +1,10 @@
+{
+	"recommendations": [
+		"mathiasfrohlich.kotlin",
+		"vscjava.vscode-gradle",
+		"redhat.vscode-xml",
+		"usernamehw.errorlens",
+		"davidanson.vscode-markdownlint",
+		"bierner.markdown-mermaid"
+	]
+}

@@ -1,0 +1,46 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "1 单元测试",
+            "type": "shell",
+            "command": "./gradlew",
+            "args": [":app:testDebugUnitTest"],
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            "label": "2 构建 Debug",
+            "type": "shell",
+            "command": "./gradlew",
+            "args": [":app:assembleDebug"],
+            "problemMatcher": []
+        },
+        {
+            "label": "3 构建 Release",
+            "type": "shell",
+            "command": "./gradlew",
+            "args": [":app:assembleRelease"],
+            "problemMatcher": []
+        },
+        {
+            "label": "4 Lint",
+            "type": "shell",
+            "command": "./gradlew",
+            "args": [":app:lintDebug"],
+            "problemMatcher": []
+        },
+        {
+            "label": "发布前全量验证",
+            "type": "shell",
+            "command": "./gradlew",
+            "args": [
+                ":app:testDebugUnitTest",
+                ":app:assembleDebug",
+                ":app:assembleRelease",
+                ":app:lintDebug"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}
