@@ -1,8 +1,8 @@
 package com.balance.deadlinereminder
 
+import com.balance.deadlinereminder.weather.PRESET_CITIES
 import com.balance.deadlinereminder.weather.isCacheFresh
 import com.balance.deadlinereminder.weather.parseForecast
-import com.balance.deadlinereminder.weather.parseGeocoding
 import com.balance.deadlinereminder.weather.weatherText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -20,15 +20,6 @@ class WeatherTest {
                   "temperature_2m_max":[30.6,21.8,19.0],
                   "temperature_2m_min":[21.8,16.0,15.4],
                   "weather_code":[3,81,80]}}
-    """.trimIndent()
-
-    // 真实 geocoding 响应的截短版（name=Quanzhou）
-    private val geocodingJson = """
-        {"results":[
-          {"id":1797353,"name":"泉州市","latitude":24.91389,"longitude":118.58583,
-           "elevation":14.0,"country_code":"CN","timezone":"Asia/Shanghai",
-           "population":1469157,"country":"中国","admin1":"福建省","admin2":"泉州市"}
-        ]}
     """.trimIndent()
 
     @Test
@@ -78,25 +69,26 @@ class WeatherTest {
 
     @Test
     fun `json parser decodes unicode escapes`() {
-        val json = """{"results":[{"name":"泉州市","latitude":24.9,"longitude":118.6}]}"""
-        assertEquals("泉州市", parseGeocoding(json).single().name)
+        // "2026-12-11" 的年份写成 \u 转义：解码失败则这一天被跳过，parsed 为空
+        val json = forecastJson.replace("\"2026-12-10\"", "\"\\u0032\\u0030\\u0032\\u0036-12-10\"")
+        assertEquals(3, parseForecast(json).size)
+        assertEquals(LocalDate.of(2026, 12, 10), parseForecast(json).last().date)
     }
 
     @Test
     fun `json parser rejects deep nesting`() {
         val deep = "{\"a\":".repeat(20) + "null" + "}".repeat(20)
-        assertThrows(IllegalArgumentException::class.java) { parseGeocoding(deep) }
+        assertThrows(IllegalArgumentException::class.java) { parseForecast(deep) }
     }
 
     @Test
-    fun `geocoding extracts city fields and missing results is empty`() {
-        val city = parseGeocoding(geocodingJson).single()
-        assertEquals("泉州市", city.name)
-        assertEquals("福建省", city.admin1)
-        assertEquals("中国", city.country)
-        assertEquals(24.91389, city.latitude, 0.0)
-        assertEquals(118.58583, city.longitude, 0.0)
-        assertTrue(parseGeocoding("""{"generationtime_ms":0.1}""").isEmpty())
+    fun `preset cities are unique and coordinates are plausible`() {
+        assertTrue(PRESET_CITIES.map { it.name }.distinct().size == PRESET_CITIES.size)
+        PRESET_CITIES.forEach { city ->
+            assertTrue(city.name.isNotBlank())
+            assertTrue(city.latitude in -90.0..90.0)
+            assertTrue(city.longitude in -180.0..180.0)
+        }
     }
 
     @Test

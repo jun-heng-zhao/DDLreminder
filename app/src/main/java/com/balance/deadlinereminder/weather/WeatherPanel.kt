@@ -1,4 +1,4 @@
-// 天气 UI：日历页一行紧凑预报 + 设置页的启用开关与城市选择；未启用时不渲染、不联网。
+// 天气 UI：日历页一行紧凑预报 + 设置页的启用开关与内置城市点选；未启用时不渲染、不联网。
 package com.balance.deadlinereminder.weather
 
 import android.content.Context
@@ -9,13 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,8 +24,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
@@ -103,40 +100,12 @@ internal fun CalendarWeather(date: LocalDate, modifier: Modifier = Modifier) {
     }
 }
 
-/** 设置页的天气卡片：显式启用 + 按城市名搜索选择；配置独立于 AppSettings，不进 planner.txt。 */
+/** 设置页的天气卡片：显式启用 + 从内置城市列表点选；配置独立于 AppSettings，不进 planner.txt。 */
 @Composable
 internal fun WeatherSettings(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     WeatherStore.ensureInit(context)
     val prefs by WeatherStore.prefs.collectAsState()
-    val scope = rememberCoroutineScope()
-    var query by rememberSaveable { mutableStateOf("") }       // 城市搜索原文
-    var searching by remember { mutableStateOf(false) }        // 搜索请求进行中
-    var candidates by remember { mutableStateOf<List<GeoCity>>(emptyList()) } // 本次搜索结果
-    var message by remember { mutableStateOf("") }             // 搜索失败或无结果的提示
-    var messageIsError by remember { mutableStateOf(false) }
-
-    fun search() {
-        val name = query.trim()
-        if (name.isEmpty() || searching) return
-        searching = true
-        message = ""
-        messageIsError = false
-        candidates = emptyList()
-        scope.launch {
-            runCatching { parseGeocoding(fetchCities(name)) }
-                .onSuccess { cities ->
-                    candidates = cities
-                    if (cities.isEmpty()) message = "没有找到该城市，试试更完整的名称"
-                }
-                .onFailure {
-                    message = "城市搜索失败，请检查网络"
-                    messageIsError = true
-                }
-            searching = false
-        }
-    }
-
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,74 +127,17 @@ internal fun WeatherSettings(modifier: Modifier = Modifier) {
                     if (prefs.hasCity) "当前城市：${prefs.cityLabel}" else "尚未选择城市",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it.take(60) },
-                        label = { Text("城市名") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    OutlinedButton(onClick = ::search, enabled = query.isNotBlank() && !searching) {
-                        Text(if (searching) "搜索中" else "搜索")
+                FlowRow(Modifier.fillMaxWidth()) {
+                    PRESET_CITIES.forEach { city ->
+                        FilterChip(
+                            selected = prefs.cityLabel == city.name,
+                            onClick = { WeatherStore.setCity(context, city) },
+                            label = { Text(city.name) },
+                        )
                     }
                 }
-                candidates.forEach { city ->
-                    CityCandidate(city) { // 选中即保存城市名与坐标，随后关闭候选列表
-                        WeatherStore.setCity(context, city)
-                        candidates = emptyList()
-                        query = ""
-                        message = ""
-                    }
-                }
-                if (message.isNotBlank()) {
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Text(
-                "默认关闭。开启后仅通过 HTTPS 向 Open-Meteo 发送城市名与坐标，不发送课表、任务或定位信息。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "天气数据 Open-Meteo（CC BY 4.0）· 地名 GeoNames",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clickable { openUrl(context, OPEN_METEO_URL) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun CityCandidate(city: GeoCity, onPick: () -> Unit) {
-    val detail = listOf(city.admin1, city.country)
-        .filter { it.isNotBlank() && it != city.name }
-        .distinct()
-        .joinToString("，") // 同名城市靠省份/国家区分
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onPick)
-            .padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(city.name, style = MaterialTheme.typography.bodyMedium)
-            if (detail.isNotBlank()) {
-                Text(
-                    detail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
-        Text("选择", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
     }
 }
 

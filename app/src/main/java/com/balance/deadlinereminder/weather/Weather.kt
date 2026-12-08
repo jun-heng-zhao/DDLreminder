@@ -1,4 +1,4 @@
-// Open-Meteo 天气数据层：严格 JSON 解析、逐日预报/地名搜索、WMO 文案、私有缓存与 HTTPS 请求。
+// Open-Meteo 天气数据层：严格 JSON 解析、逐日预报、WMO 文案、私有缓存与 HTTPS 请求；城市来自内置列表，不搜索。
 package com.balance.deadlinereminder.weather
 
 import android.content.Context
@@ -10,27 +10,41 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.time.LocalDate
 import javax.net.ssl.HttpsURLConnection
 
-private const val FORECAST_ENDPOINT = "https://api.open-meteo.com/v1/forecast"          // 固定预报 host，用户输入只进 query
-private const val GEOCODING_ENDPOINT = "https://geocoding-api.open-meteo.com/v1/search" // 固定地名 host
+private const val FORECAST_ENDPOINT = "https://api.open-meteo.com/v1/forecast"          // 固定预报 host，坐标只以数字拼进 query
 private const val MAX_BODY_BYTES = 256 * 1024      // 响应体上限，16 天预报实际约 1 KiB
 private const val CONNECT_TIMEOUT_MS = 8_000       // 连接超时
 private const val READ_TIMEOUT_MS = 8_000          // 读取超时
 private const val FORECAST_DAYS = 16               // Open-Meteo 单次逐日预报上限
 private const val CACHE_TTL_MS = 60 * 60 * 1000L   // 缓存新鲜期：期内不发请求
-private const val MAX_QUERY_LENGTH = 100           // 城市名长度上限，防止拼出异常长 URL
 private const val MAX_JSON_DEPTH = 16              // JSON 嵌套上限，防递归栈溢出
 
-data class GeoCity(
-    val id: Long,
+/** 内置城市：设置页点选即用，不搜索、不联网查地名。 */
+data class PresetCity(
     val name: String,
-    val admin1: String,
-    val country: String,
     val latitude: Double,
     val longitude: Double,
+)
+
+val PRESET_CITIES: List<PresetCity> = listOf(
+    PresetCity("泉州", 24.8741, 118.6757),
+    PresetCity("厦门", 24.4798, 118.0894),
+    PresetCity("福州", 26.0745, 119.2965),
+    PresetCity("深圳", 22.5431, 114.0579),
+    PresetCity("广州", 23.1291, 113.2644),
+    PresetCity("北京", 39.9042, 116.4074),
+    PresetCity("上海", 31.2304, 121.4737),
+    PresetCity("杭州", 30.2741, 120.1551),
+    PresetCity("南京", 32.0603, 118.7969),
+    PresetCity("武汉", 30.5928, 114.3055),
+    PresetCity("长沙", 28.2282, 112.9388),
+    PresetCity("成都", 30.5728, 104.0668),
+    PresetCity("重庆", 29.5630, 106.5516),
+    PresetCity("西安", 34.3416, 108.9398),
+    PresetCity("郑州", 34.7466, 113.6254),
+    PresetCity("天津", 39.3434, 117.3616),
 )
 
 data class DailyWeather(
@@ -238,22 +252,6 @@ fun parseForecast(json: String): List<DailyWeather> {
     return days
 }
 
-fun parseGeocoding(json: String): List<GeoCity> {
-    val root = JsonParser(json).parse() as? Map<*, *> ?: error("geocoding 根不是对象")
-    val results = root["results"] as? List<*> ?: return emptyList() // 无匹配时没有 results 字段
-    return results.mapNotNull { entry ->
-        val city = entry as? Map<*, *> ?: return@mapNotNull null
-        GeoCity(
-            id = (city["id"] as? Double)?.toLong() ?: 0L,
-            name = city["name"] as? String ?: return@mapNotNull null,
-            admin1 = city["admin1"] as? String ?: "",
-            country = city["country"] as? String ?: "",
-            latitude = city["latitude"] as? Double ?: return@mapNotNull null,
-            longitude = city["longitude"] as? Double ?: return@mapNotNull null,
-        )
-    }
-}
-
 fun weatherText(code: Int): String = when (code) {
     0 -> "晴"
     1 -> "大致晴朗"
@@ -282,7 +280,7 @@ fun weatherText(code: Int): String = when (code) {
 fun isCacheFresh(fetchedAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean =
     nowMs - fetchedAtMs in 0 until CACHE_TTL_MS
 
-// ---- HTTPS 请求：host 只来自上面的常量，用户输入只经 URLEncoder 进入 query ----
+// ---- HTTPS 请求：host 只来自上面的常量，坐标只以 Double 拼 query ----
 
 suspend fun fetchDailyForecast(latitude: Double, longitude: Double): String =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -291,16 +289,6 @@ suspend fun fetchDailyForecast(latitude: Double, longitude: Double): String =
             "&longitude=" + longitude +
             "&daily=temperature_2m_max,temperature_2m_min,weather_code" +
             "&timezone=auto&forecast_days=" + FORECAST_DAYS
-        httpGet(url)
-    }
-
-suspend fun fetchCities(query: String): String =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val name = query.trim().take(MAX_QUERY_LENGTH)
-        require(name.isNotEmpty()) { "城市名不能为空" }
-        val url = GEOCODING_ENDPOINT +
-            "?name=" + URLEncoder.encode(name, "UTF-8") +
-            "&count=10&language=zh&format=json"
         httpGet(url)
     }
 
@@ -367,7 +355,7 @@ object WeatherStore {
         prefsFlow.value = prefsFlow.value.copy(enabled = enabled)
     }
 
-    fun setCity(context: Context, city: GeoCity) {
+    fun setCity(context: Context, city: PresetCity) {
         // 城市名与坐标一起落盘，避免出现「名字换了坐标没换」的中间态
         edit(context) {
             it.putString(KEY_LABEL, city.name)
