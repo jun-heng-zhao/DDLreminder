@@ -58,7 +58,6 @@ class PlanEngineTest {
         deadline: String,
         priority: Int = 1,
         earliestStart: String = "",
-        dependencyIds: List<String> = emptyList(),
         daily: Boolean = false,
         estimateUnknown: Boolean = false,
     ) = Task(
@@ -68,7 +67,6 @@ class PlanEngineTest {
         deadline = deadline,
         priority = priority,
         earliestStart = earliestStart,
-        dependencyIds = dependencyIds,
         daily = daily,
         estimateUnknown = estimateUnknown,
     )
@@ -270,28 +268,6 @@ class PlanEngineTest {
             start,
         )
         assertEquals(start, released.planFor("future")!!.firstBlock?.start)
-    }
-
-    @Test
-    fun `依赖实际完成前阻塞完成后解锁`() {
-        val prerequisite = task("first", 30, monday.atTime(20, 0).toString())
-        val dependent = task(
-            "second",
-            30,
-            monday.atTime(21, 0).toString(),
-            dependencyIds = listOf(prerequisite.id),
-        )
-        val blocked = PlanEngine.build(settings(), emptyList(), listOf(prerequisite, dependent), monday.atTime(8, 0))
-        assertTrue(blocked.planFor("second")!!.blocks.isEmpty())
-        assertEquals(Feasibility.BLOCKED, blocked.planFor("second")!!.feasibility)
-
-        val unlocked = PlanEngine.build(
-            settings(),
-            emptyList(),
-            listOf(prerequisite.copy(done = true), dependent),
-            monday.atTime(8, 0),
-        )
-        assertEquals(30, unlocked.planFor("second")!!.plannedMinutes)
     }
 
     @Test

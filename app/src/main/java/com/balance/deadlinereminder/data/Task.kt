@@ -35,8 +35,8 @@ data class Task(
     val completedOn: String = "",
     /** 最早开始时间；未到该时刻前不参与排程。 */
     val earliestStart: String = "",
-    /** 必须先实际完成的任务 ID；不存在的 ID 按已移除处理。 */
-    val dependencyIds: List<String> = emptyList(),
+    /** 手动指定的提醒时刻，格式 yyyy-MM-ddTHH:mm；空串表示没填，按截止前一天提醒。 */
+    val reminderAt: String = "",
     /** 预计耗时尚不明确；保留任务约束，但暂不生成工作块。 */
     val estimateUnknown: Boolean = false,
 ) {
@@ -45,6 +45,13 @@ data class Task(
 
     val deadlineTime: LocalDateTime? get() = parseDateTime(deadline)
     val earliestStartTime: LocalDateTime? get() = parseDateTime(earliestStart)
+
+    /**
+     * 实际提醒时刻：手填的优先，即使它已过期、或截止时间后来改过；没填才回退到
+     * 截止前一天。截止时间与手填时刻都没有则为 null，表示不提醒。
+     */
+    val effectiveReminderAt: LocalDateTime?
+        get() = parseDateTime(reminderAt) ?: deadlineTime?.minusDays(1)
 
     /** 0.0～1.0，用于进度条。 */
     val progress: Float

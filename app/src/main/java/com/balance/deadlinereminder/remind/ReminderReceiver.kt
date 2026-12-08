@@ -76,21 +76,18 @@ class ReminderReceiver : BroadcastReceiver() {
 
     private fun onDeadline(context: Context, intent: Intent, now: LocalDateTime) {
         val taskId = intent.getStringExtra(TaskActionReceiver.EXTRA_TASK_ID) ?: return
-        val level = intent.getStringExtra(EXTRA_LEVEL) ?: ReminderScheduler.LEVEL_WARN
         val store = Store.get(context)
         store.refreshDailyTasks(now)
         val task = store.tasks.firstOrNull { it.id == taskId } ?: return
-        if (task.done || task.remainingMinutes <= 0) return
+        if (task.done) return
+        val scheduledAt = parseDateTime(intent.getStringExtra(EXTRA_KEY).orEmpty()) ?: return
+        if (task.effectiveReminderAt != scheduledAt || now.isBefore(scheduledAt)) return
 
         val plan = PlanEngine.build(store.settings, store.courses, store.tasks, now)
         val planFor = plan.planFor(taskId)
         val left = task.deadlineTime?.let { deadlineLabel(it) }.orEmpty()
 
-        val title = when (level) {
-            ReminderScheduler.LEVEL_URGENT -> "马上到期：${task.title}"
-            ReminderScheduler.LEVEL_FINAL -> "到点了：${task.title}"
-            else -> "DDL 预警：${task.title}"
-        }
+        val title = "DDL 提醒：${task.title}"
         val text = buildString {
             append(left)
             if (task.estimateUnknown) {
@@ -107,8 +104,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 else -> Unit
             }
         }
-        val urgent = level != ReminderScheduler.LEVEL_WARN
-        Notifier.showDeadline(context, ReminderScheduler.notificationId("$taskId@$level"), taskId, title, text, urgent)
+        Notifier.showDeadline(context, ReminderScheduler.notificationId("$taskId@remind"), taskId, title, text, urgent = true)
     }
 
     private fun onDigest(context: Context, intent: Intent, now: LocalDateTime) {
@@ -158,6 +154,5 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_MINUTES = "minutes"
         const val EXTRA_STRONG = "strong"
         const val EXTRA_KEY = "key"
-        const val EXTRA_LEVEL = "level"
     }
 }

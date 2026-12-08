@@ -37,9 +37,6 @@ enum class Feasibility {
     /** 还没到用户指定的最早开始时间。 */
     NOT_STARTED,
 
-    /** 至少一个前置任务尚未完成。 */
-    BLOCKED,
-
     /** 尚未填写预计耗时，暂不生成工作块。 */
     NEEDS_ESTIMATE,
 }
@@ -69,8 +66,6 @@ data class TaskPlan(
     /** 截止时间减去 [finishAt]，正数=富余，负数=来不及。 */
     val slackMinutes: Int?,
     val feasibility: Feasibility,
-    /** 尚未完成的直接前置任务 ID。 */
-    val blockedByIds: List<String> = emptyList(),
 ) {
     val firstBlock: WorkBlock? get() = blocks.firstOrNull()
     val shortfallMinutes: Int get() = (remainingMinutes - plannedMinutes).coerceAtLeast(0)
@@ -134,7 +129,6 @@ object PlanEngine {
         horizonDays: Int = HORIZON_DAYS,
     ): Plan {
         val unfinished = tasks.filter { !it.done }
-        val tasksById = tasks.associateBy(Task::id)
         val withDeadline = unfinished.filter { it.deadlineTime != null }
         val latestDeadline = withDeadline.mapNotNull { it.deadlineTime }.maxOrNull()
         val horizon = now.plusDays(horizonDays.toLong())
@@ -144,13 +138,12 @@ object PlanEngine {
             else -> latestDeadline
         }
 
-        // 未到最早开始时间或仍有前置任务的任务完全不占未来时段，到点/解锁后再重排。
+        // 未到最早开始时间的任务完全不占未来时段，到点后再重排。
         val active = unfinished
             .filter { !it.estimateUnknown }
             .filter { it.remainingMinutes > 0 }
             .filter { it.deadlineTime?.isAfter(now) != false }
             .filter { it.earliestStartTime?.isAfter(now) != true }
-            .filter { task -> task.dependencyIds.none { tasksById[it]?.done == false } }
             .sortedWith(
                 compareBy<Task>(
                     { it.deadlineTime == null },
@@ -201,7 +194,6 @@ object PlanEngine {
             val planned = taskBlocks.sumOf { it.minutes }
             val doneAll = remaining[task.id] == 0 && task.remainingMinutes > 0 || task.remainingMinutes == 0
             val deadline = task.deadlineTime
-            val blockedByIds = task.dependencyIds.filter { tasksById[it]?.done == false }
             val notStarted = task.earliestStartTime?.isAfter(now) == true
             val finishAt = if (doneAll && task.remainingMinutes > 0) taskBlocks.lastOrNull()?.end else null
             val slack = if (finishAt != null && deadline != null) {
@@ -212,14 +204,13 @@ object PlanEngine {
                 deadline?.isBefore(now) == true -> Feasibility.OVERDUE
                 task.estimateUnknown -> Feasibility.NEEDS_ESTIMATE
                 notStarted -> Feasibility.NOT_STARTED
-                blockedByIds.isNotEmpty() -> Feasibility.BLOCKED
                 deadline == null -> Feasibility.NO_DEADLINE
                 finishAt == null -> Feasibility.IMPOSSIBLE
                 slack != null && slack < tightThreshold(task) -> Feasibility.TIGHT
                 else -> Feasibility.COMFORTABLE
             }
             val availableUntil = deadline?.takeIf { it.isAfter(now) }?.let { minOf(it, planUntil) } ?: planUntil
-            val available = if (notStarted || blockedByIds.isNotEmpty()) 0 else {
+            val available = if (notStarted) 0 else {
                 freeSlots(settings, courses, now, availableUntil).sumOf(TimeRange::minutes)
             }
             TaskPlan(
@@ -232,7 +223,6 @@ object PlanEngine {
                 finishAt,
                 slack,
                 feasibility,
-                blockedByIds,
             )
         }
 

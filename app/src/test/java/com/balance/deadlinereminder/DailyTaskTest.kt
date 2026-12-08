@@ -65,13 +65,11 @@ class DailyTaskTest {
     }
 
     @Test
-    fun `清除普通已完成任务时会解除其他任务的依赖`() {
+    fun `清除普通已完成任务时其他任务原样保留`() {
         val completed = Task(id = "completed", title = "资料收集", done = true)
-        val pending = Task(id = "pending", title = "写报告", dependencyIds = listOf("completed"))
+        val pending = Task(id = "pending", title = "写报告")
 
-        val refreshed = refreshDailyTaskStates(listOf(completed, pending), today)
-
-        assertEquals(listOf(pending.copy(dependencyIds = emptyList())), refreshed)
+        assertEquals(listOf(pending), refreshDailyTaskStates(listOf(completed, pending), today))
     }
 
     @Test

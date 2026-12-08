@@ -129,9 +129,7 @@ class Store private constructor(private val appContext: Context) {
     }
 
     fun deleteTask(taskId: String): List<Task> {
-        val next = tasks
-            .filterNot { it.id == taskId }
-            .map { task -> task.copy(dependencyIds = task.dependencyIds.filterNot { it == taskId }) }
+        val next = tasks.filterNot { it.id == taskId }
         update(tasks = next)
         return next
     }
@@ -198,7 +196,7 @@ fun refreshDailyTaskStates(tasks: List<Task>, today: LocalDate): List<Task> {
         if (task.daily && task.done && task.completedOn != date) {
             task.copy(done = false, spentMinutes = 0, completedOn = "")
         } else {
-            task.copy(dependencyIds = task.dependencyIds.filterNot(completedTaskIds::contains))
+            task
         }
     }
 }

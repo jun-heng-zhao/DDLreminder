@@ -69,6 +69,8 @@ object Codec {
                 ).joinToString("\t")
             )
         }
+        // 任务行第 15 列是旧版的依赖 ID 列，已废弃：编码时留空占位、解码时直接跳过，
+        // 后面的列保持原有位置，reminderAt 追加在行尾，旧备份不受影响。
         data.tasks.forEach { t ->
             appendLine(
                 listOf(
@@ -78,8 +80,9 @@ object Codec {
                     t.priority.toString(), esc(t.notes), if (t.done) "1" else "0",
                     esc(t.createdAt), t.chunkMinutes.toString(),
                     if (t.daily) "1" else "0", esc(t.completedOn),
-                    esc(t.earliestStart), t.dependencyIds.joinToString(",") { escListItem(it) },
+                    esc(t.earliestStart), "",
                     if (t.estimateUnknown) "1" else "0",
+                    esc(t.reminderAt),
                 ).joinToString("\t")
             )
         }
@@ -181,12 +184,8 @@ object Codec {
                         daily = f.getOrNull(12) == "1",
                         completedOn = unesc(f.getOrNull(13).orEmpty()),
                         earliestStart = unesc(f.getOrNull(14).orEmpty()),
-                        dependencyIds = f.getOrNull(15).orEmpty()
-                            .split(',')
-                            .map(::unescListItem)
-                            .filter(String::isNotBlank)
-                            .distinct(),
                         estimateUnknown = f.getOrNull(16) == "1",
+                        reminderAt = unesc(f.getOrNull(17).orEmpty()),
                     )
                 }
             }
@@ -198,11 +197,6 @@ object Codec {
 
     private fun esc(s: String): String =
         s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
-
-    /** 任务 ID 通常是 UUID；仍转义列表分隔符，避免手工导入的数据破坏字段。 */
-    private fun escListItem(s: String): String = esc(s).replace(",", "\\c")
-
-    private fun unescListItem(s: String): String = unesc(s.replace("\\c", ","))
 
     private fun unesc(s: String): String {
         if (!s.contains('\\')) return s

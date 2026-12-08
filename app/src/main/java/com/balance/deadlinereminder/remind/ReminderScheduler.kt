@@ -17,7 +17,7 @@ import java.time.ZoneId
  *
  * 1. **上课提醒** —— 跟课表走，课前 N 分钟（原来的行为）。
  * 2. **任务时段提醒** —— 排出"什么时候做什么"之后，每个工作块的开始时刻提醒。
- * 3. **DDL 预警** —— 截止前的预警点、紧急点、以及截止当刻。
+ * 3. **DDL 提醒** —— 每个任务只有一个提醒点：手填时刻优先，没填按截止前一天。
  * 4. **每日播报** —— 每天早上把今天要推进的事播一次。
  * 5. **任务刷新** —— 每天凌晨 4 点切换任务日并重排，不发送通知。
  *
@@ -90,14 +90,10 @@ object ReminderScheduler {
             }
         }
 
-        unfinished.filter { it.deadlineTime != null }.forEach { task ->
-            val deadline = task.deadlineTime ?: return@forEach
-            if (!deadline.isAfter(now)) return@forEach
-            val warnAt = deadline.minusHours(settings.ddlWarnHours.toLong())
-            val urgentAt = deadline.minusHours(settings.ddlUrgentHours.toLong())
-            add(4, task.id + "@warn", warnAt, deadlineIntent(context, task.id, LEVEL_WARN))
-            add(5, task.id + "@urgent", urgentAt, deadlineIntent(context, task.id, LEVEL_URGENT))
-            add(6, task.id + "@final", deadline, deadlineIntent(context, task.id, LEVEL_FINAL))
+        // 3. DDL 提醒：手填时刻是唯一提醒点，没填才用截止前一天；已过点的提醒不补发。
+        unfinished.forEach { task ->
+            val remindAt = task.effectiveReminderAt ?: return@forEach
+            add(3, task.id + "@remind", remindAt, deadlineIntent(context, task.id, remindAt))
         }
 
         // 4. 每日播报
@@ -190,11 +186,11 @@ object ReminderScheduler {
             putExtra(ReminderReceiver.EXTRA_KEY, "$taskId@$start")
         }
 
-    private fun deadlineIntent(context: Context, taskId: String, level: String) =
+    private fun deadlineIntent(context: Context, taskId: String, remindAt: LocalDateTime) =
         Intent(context, ReminderReceiver::class.java).apply {
             action = ACTION_DEADLINE
             putExtra(TaskActionReceiver.EXTRA_TASK_ID, taskId)
-            putExtra(ReminderReceiver.EXTRA_LEVEL, level)
+            putExtra(ReminderReceiver.EXTRA_KEY, remindAt.toString())
         }
 
     private fun digestIntent(context: Context, date: java.time.LocalDate) =
@@ -219,8 +215,4 @@ object ReminderScheduler {
 
     /** 通知 id：用稳定 key 算，同一个工作块重复提醒会覆盖而不是堆叠。 */
     fun notificationId(key: String): Int = key.hashCode() and 0x7fffffff
-
-    const val LEVEL_WARN = "warn"
-    const val LEVEL_URGENT = "urgent"
-    const val LEVEL_FINAL = "final"
 }
