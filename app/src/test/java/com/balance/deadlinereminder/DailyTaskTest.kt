@@ -2,11 +2,13 @@ package com.balance.deadlinereminder
 
 import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.data.TaskState
+import com.balance.deadlinereminder.data.parseClockMinute
 import com.balance.deadlinereminder.data.refreshDailyTaskStates
 import com.balance.deadlinereminder.data.taskDayAt
 import com.balance.deadlinereminder.data.nextTaskRefreshAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -21,15 +23,12 @@ class DailyTaskTest {
         val task = Task(
             id = "daily",
             title = "背单词",
-            estimateMinutes = 30,
-            spentMinutes = 30,
             done = true,
             daily = true,
             completedOn = "2026-10-16",
         )
         val refreshed = refreshDailyTaskStates(listOf(task), today).single()
         assertFalse(refreshed.done)
-        assertEquals(0, refreshed.spentMinutes)
         assertEquals("", refreshed.completedOn)
     }
 
@@ -38,8 +37,6 @@ class DailyTaskTest {
         val task = Task(
             id = "daily",
             title = "背单词",
-            estimateMinutes = 30,
-            spentMinutes = 30,
             done = true,
             daily = true,
             completedOn = "2026-10-16",
@@ -60,7 +57,7 @@ class DailyTaskTest {
 
     @Test
     fun `普通已完成任务会在维护时清除`() {
-        val task = Task(id = "normal", title = "报告", done = true, spentMinutes = 60)
+        val task = Task(id = "normal", title = "报告", done = true)
         assertTrue(refreshDailyTaskStates(listOf(task), today).isEmpty())
     }
 
@@ -94,5 +91,32 @@ class DailyTaskTest {
             LocalDateTime.parse("2026-10-18T04:00"),
             nextTaskRefreshAt(LocalDateTime.parse("2026-10-17T04:00")),
         )
+    }
+
+    @Test
+    fun `每日任务没手选提醒时刻时默认晚上七点`() {
+        val task = Task(id = "daily", title = "背单词", daily = true)
+        assertEquals(19 * 60, task.dailyRemindMinute)
+    }
+
+    @Test
+    fun `每日任务的手选时刻按当天分钟读出`() {
+        val task = Task(id = "daily", title = "背单词", daily = true, reminderAt = "07:05")
+        assertEquals(7 * 60 + 5, task.dailyRemindMinute)
+    }
+
+    @Test
+    fun `完整日期时间不当作每日提醒时刻`() {
+        val task = Task(id = "daily", title = "背单词", daily = true, reminderAt = "2026-10-17T07:05")
+        assertEquals(19 * 60, task.dailyRemindMinute)
+    }
+
+    @Test
+    fun `parseClockMinute 只认五位的时分形状`() {
+        assertEquals(7 * 60 + 5, parseClockMinute("07:05"))
+        assertEquals(0, parseClockMinute("00:00"))
+        assertNull(parseClockMinute(""))
+        assertNull(parseClockMinute("2026-10-17T07:05"))
+        assertNull(parseClockMinute("7:05"))
     }
 }

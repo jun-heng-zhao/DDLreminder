@@ -3,20 +3,20 @@ package com.balance.deadlinereminder.remind
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.balance.deadlinereminder.data.AppSettings
+import com.balance.deadlinereminder.data.Course
 import com.balance.deadlinereminder.data.Store
 import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.data.countdownLabel
 import com.balance.deadlinereminder.data.deadlineLabel
-import com.balance.deadlinereminder.data.humanDuration
 import com.balance.deadlinereminder.data.parseDateTime
-import com.balance.deadlinereminder.domain.Plan
-import com.balance.deadlinereminder.domain.PlanEngine
+import com.balance.deadlinereminder.domain.WeekCalc
 import java.time.LocalDate
 import java.time.LocalDateTime
 
 /**
  * 所有闹钟的落点。通知文字在**响的那一刻**才现算：
- * 用户中途登记了进度、加了任务、改了截止时间，提醒说的就是最新情况，不会念旧数据。
+ * 用户中途加了任务、改了截止时间，提醒说的就是最新情况，不会念旧数据。
  */
 class ReminderReceiver : BroadcastReceiver() {
 
@@ -25,13 +25,13 @@ class ReminderReceiver : BroadcastReceiver() {
         runCatching {
             when (intent.action) {
                 ReminderScheduler.ACTION_CLASS -> onClass(context, intent)
-                ReminderScheduler.ACTION_SESSION -> onSession(context, intent, now)
                 ReminderScheduler.ACTION_DEADLINE -> onDeadline(context, intent, now)
+                ReminderScheduler.ACTION_DAILY -> onDaily(context, intent, now)
                 ReminderScheduler.ACTION_DIGEST -> onDigest(context, intent, now)
                 ReminderScheduler.ACTION_TASK_REFRESH -> Store.get(context).refreshDailyTasks(now)
             }
         }
-        // 响过一次之后余下的安排都要重算（进度、剩余空档都可能变了）
+        // 响过一次之后余下的安排都要重算
         runCatching { ReminderScheduler.reschedule(context) }
     }
 
@@ -46,34 +46,6 @@ class ReminderReceiver : BroadcastReceiver() {
         Notifier.showClass(context, id, name, location, startLabel, minutes, strong)
     }
 
-    private fun onSession(context: Context, intent: Intent, now: LocalDateTime) {
-        val taskId = intent.getStringExtra(TaskActionReceiver.EXTRA_TASK_ID) ?: return
-        val minutes = intent.getIntExtra(TaskActionReceiver.EXTRA_MINUTES, 0)
-        val store = Store.get(context)
-        store.refreshDailyTasks(now)
-        val task = store.tasks.firstOrNull { it.id == taskId } ?: return
-        if (task.done || task.remainingMinutes <= 0) return
-
-        val plan = PlanEngine.build(store.settings, store.courses, store.tasks, now)
-        val key = intent.getStringExtra(EXTRA_KEY) ?: "$taskId@${now.toLocalDate()}"
-        val plannedStart = parseDateTime(key.substringAfter('@', "")) ?: return
-        val planFor = plan.planFor(taskId) ?: return
-        if (planFor.blocks.none { it.start == plannedStart && !it.end.isBefore(now) }) return
-        val id = ReminderScheduler.notificationId(key)
-
-        val text = buildString {
-            append("还剩 ").append(humanDuration(task.remainingMinutes.toLong())).append("工作量")
-            if (task.deadlineTime != null) {
-                append(" · ").append(deadlineLabel(task.deadlineTime))
-                append(" · ").append(countdownLabel(task.deadlineTime, now))
-            }
-            planFor.finishAt?.let { finish ->
-                append("\n照现在的空档，做完大约在 ").append(deadlineLabel(finish))
-            } ?: append("\n按现在的课表排不下这件事，建议手动插一段时间")
-        }
-        Notifier.showSession(context, id, taskId, "该做：${task.title}", text, maxOf(minutes, 15))
-    }
-
     private fun onDeadline(context: Context, intent: Intent, now: LocalDateTime) {
         val taskId = intent.getStringExtra(TaskActionReceiver.EXTRA_TASK_ID) ?: return
         val store = Store.get(context)
@@ -83,66 +55,62 @@ class ReminderReceiver : BroadcastReceiver() {
         val scheduledAt = parseDateTime(intent.getStringExtra(EXTRA_KEY).orEmpty()) ?: return
         if (task.effectiveReminderAt != scheduledAt || now.isBefore(scheduledAt)) return
 
-        val plan = PlanEngine.build(store.settings, store.courses, store.tasks, now)
-        val planFor = plan.planFor(taskId)
-        val left = task.deadlineTime?.let { deadlineLabel(it) }.orEmpty()
-
         val title = "DDL 提醒：${task.title}"
         val text = buildString {
-            append(left)
-            if (task.estimateUnknown) {
-                append(" · 预计耗时待估")
-                append("\n请先补充预计耗时，再生成工作时段")
-                return@buildString
-            }
-            append(" · 还剩 ").append(humanDuration(task.remainingMinutes.toLong())).append("没做")
-            when {
-                planFor?.finishAt != null ->
-                    append("\n按当前课表，预计 ").append(deadlineLabel(planFor.finishAt)).append(" 能做完")
-
-                planFor != null -> append("\n⚠ 当前空档不够，做完会超过截止时间（缺 ").append(humanDuration(planFor.shortfallMinutes.toLong())).append("）")
-                else -> Unit
+            task.deadlineTime?.let { deadline ->
+                append(deadlineLabel(deadline))
+                append(" · ").append(countdownLabel(deadline, now))
             }
         }
-        Notifier.showDeadline(context, ReminderScheduler.notificationId("$taskId@remind"), taskId, title, text, urgent = true)
+        Notifier.showDeadline(context, ReminderScheduler.notificationId("$taskId@remind"), taskId, title, text.ifBlank { "到设好的提醒时间了。" }, urgent = true)
+    }
+
+    private fun onDaily(context: Context, intent: Intent, now: LocalDateTime) {
+        val taskId = intent.getStringExtra(TaskActionReceiver.EXTRA_TASK_ID) ?: return
+        val store = Store.get(context)
+        store.refreshDailyTasks(now)
+        val task = store.tasks.firstOrNull { it.id == taskId } ?: return
+        if (!task.daily || task.done) return
+        val minute = task.dailyRemindMinute
+        // 只在设定时刻之后响：提前不响；用户当天勾掉后（done=true）当天静音。
+        if (now.toLocalTime().let { it.hour * 60 + it.minute } < minute) return
+        Notifier.showDaily(context, ReminderScheduler.notificationId("$taskId@daily@" + now.toLocalDate()), taskId, task.title)
     }
 
     private fun onDigest(context: Context, intent: Intent, now: LocalDateTime) {
         val store = Store.get(context)
         store.refreshDailyTasks(now)
         val date = intent.getStringExtra(EXTRA_KEY)?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: now.toLocalDate()
-        val plan = PlanEngine.build(store.settings, store.courses, store.tasks, now)
-        val text = digestText(plan, date, now)
+        val text = digestText(store.settings, store.courses, store.tasks, date)
         Notifier.showDigest(context, ReminderScheduler.notificationId("digest:$date"), "今天要推进的事", text)
     }
 
-    /** 每日播报正文：今天有多少活、最近的一个 DDL 是谁。 */
-    fun digestText(plan: Plan, date: LocalDate, now: LocalDateTime): String {
-        val blocks = plan.blocksOn(date)
-        val minutes = blocks.sumOf { it.minutes }
-        val tasks = blocks.map { it.taskId }.distinct().mapNotNull { id -> plan.plans.firstOrNull { it.task.id == id }?.task }
-        // deadline 可空，这里用"最晚"兜底，保证能比较
-        val nearest = plan.plans
-            .filter { it.task.remainingMinutes > 0 && it.deadline != null }
-            .minByOrNull { it.deadline ?: LocalDateTime.MAX }
+    /** 每日播报正文：今天有哪些课、哪些待办到点，最多各报四条。 */
+    fun digestText(settings: AppSettings, courses: List<Course>, tasks: List<Task>, date: LocalDate): String {
+        fun clock(hour: Int, minute: Int) = "%02d:%02d".format(hour, minute)
+        val classes = WeekCalc.coursesOn(settings, courses, date)
+        val due = tasks.filterNot { it.done }.mapNotNull { task ->
+            val time = task.deadlineTime ?: parseDateTime(task.reminderAt) ?: return@mapNotNull null
+            if (time.toLocalDate() != date) return@mapNotNull null
+            val kind = if (task.deadlineTime != null) "截止" else "提醒"
+            time to "${task.title}（$kind）"
+        }.sortedBy { it.first }
 
         return buildString {
-            if (blocks.isEmpty()) {
-                append("今天没有排定的任务时段。")
-            } else {
-                append("今天 ").append(tasks.size).append(" 件事、约 ").append(humanDuration(minutes.toLong())).append("：\n")
-                blocks.take(4).forEach { block ->
-                    append("· %02d:%02d %s\n".format(block.start.hour, block.start.minute, block.title))
-                }
-                if (blocks.size > 4) append("· 还有 ").append(blocks.size - 4).append(" 个时段\n")
+            if (classes.isEmpty() && due.isEmpty()) {
+                append("今天没课，待办也没有到点的，轻松一天。")
+                return@buildString
             }
-            nearest?.let { plan ->
-                append("最近的是「").append(plan.task.title).append("」，")
-                append(countdownLabel(plan.deadline, now))
-                if (plan.feasibility == com.balance.deadlinereminder.domain.Feasibility.IMPOSSIBLE) {
-                    append("（当前空档排不完，建议现在动手或调整时间）")
-                }
+            classes.take(4).forEach { occ ->
+                append("· ").append(clock(occ.start.hour, occ.start.minute)).append(' ').append(occ.course.name)
+                if (occ.course.location.isNotBlank()) append(" @").append(occ.course.location)
+                append("\n")
             }
+            if (classes.size > 4) append("· 还有 ").append(classes.size - 4).append(" 节课\n")
+            due.take(4).forEach { (time, label) ->
+                append("· ").append(clock(time.hour, time.minute)).append(' ').append(label).append("\n")
+            }
+            if (due.size > 4) append("· 还有 ").append(due.size - 4).append(" 条待办\n")
         }.trim()
     }
 

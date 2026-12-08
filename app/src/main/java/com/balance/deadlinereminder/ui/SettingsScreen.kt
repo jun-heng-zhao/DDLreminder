@@ -320,59 +320,6 @@ fun SettingsScreen(
 
         }
         if (secondaryPage == "任务") {
-        Text("任务规划", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        WheelSettingRow("每天开始时间", clockText(scheduleDraft.wakeMinute)) {
-            clockSetting = ClockSetting("每天开始时间", scheduleDraft.wakeMinute, 0, scheduleDraft.sleepMinute - 30) {
-                scheduleDraft = scheduleDraft.copy(wakeMinute = it)
-            }
-        }
-        WheelSettingRow("每天结束时间", clockText(scheduleDraft.sleepMinute)) {
-            clockSetting = ClockSetting("每天结束时间", scheduleDraft.sleepMinute, scheduleDraft.wakeMinute + 30, 1440) {
-                scheduleDraft = scheduleDraft.copy(sleepMinute = it)
-            }
-        }
-        WheelSettingRow("每天最多安排", humanDuration(scheduleDraft.dailyCapMinutes.toLong())) {
-            wheelSetting = minuteSetting("每天最多安排", scheduleDraft.dailyCapMinutes, 30, 720, 30) {
-                scheduleDraft = scheduleDraft.copy(dailyCapMinutes = it)
-            }
-        }
-        WheelSettingRow("每天通勤", humanDuration(scheduleDraft.commuteMinutes.toLong())) {
-            wheelSetting = minuteSetting("每天通勤", scheduleDraft.commuteMinutes, 0, 360, 15) {
-                scheduleDraft = scheduleDraft.copy(commuteMinutes = it)
-            }
-        }
-        WheelSettingRow("每天饮食", humanDuration(scheduleDraft.mealMinutes.toLong())) {
-            wheelSetting = minuteSetting("每天饮食", scheduleDraft.mealMinutes, 0, 360, 15) {
-                scheduleDraft = scheduleDraft.copy(mealMinutes = it)
-            }
-        }
-        WheelSettingRow("每天睡眠", humanDuration(scheduleDraft.sleepMinutes.toLong())) {
-            wheelSetting = minuteSetting("每天睡眠", scheduleDraft.sleepMinutes, 240, 720, 30) {
-                scheduleDraft = scheduleDraft.copy(sleepMinutes = it)
-            }
-        }
-        WheelSettingRow("单次专注时长", "${scheduleDraft.focusChunkMinutes} 分钟") {
-            wheelSetting = minuteSetting("单次专注时长", scheduleDraft.focusChunkMinutes, 15, 240, 15) {
-                scheduleDraft = scheduleDraft.copy(focusChunkMinutes = it)
-            }
-        }
-        WheelSettingRow("两块之间休息", "${scheduleDraft.breakMinutes} 分钟") {
-            wheelSetting = minuteSetting("两块之间休息", scheduleDraft.breakMinutes, 0, 30, 5) {
-                scheduleDraft = scheduleDraft.copy(breakMinutes = it)
-            }
-        }
-        WheelSettingRow("最短可用空档", "${scheduleDraft.minSlotMinutes} 分钟") {
-            wheelSetting = minuteSetting("最短可用空档", scheduleDraft.minSlotMinutes, 5, 60, 5) {
-                scheduleDraft = scheduleDraft.copy(minSlotMinutes = it)
-            }
-        }
-
-        ToggleRow(
-            label = "到点提醒该做这件事",
-            checked = scheduleDraft.sessionReminderEnabled,
-            onCheckedChange = { scheduleDraft = scheduleDraft.copy(sessionReminderEnabled = it) },
-        )
-
         ToggleRow(
             label = "每天早上播报",
             checked = scheduleDraft.digestEnabled,

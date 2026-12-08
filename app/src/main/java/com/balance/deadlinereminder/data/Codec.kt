@@ -69,19 +69,19 @@ object Codec {
                 ).joinToString("\t")
             )
         }
-        // 任务行第 15 列是旧版的依赖 ID 列，已废弃：编码时留空占位、解码时直接跳过，
-        // 后面的列保持原有位置，reminderAt 追加在行尾，旧备份不受影响。
+        // 第 4-7、11、14-16 列是旧版的估时/优先级/最早开始等已退役字段：
+        // 编码时写默认值占位、解码时直接跳过，列位不动，reminderAt 保持在行尾。
         data.tasks.forEach { t ->
             appendLine(
                 listOf(
                     "T",
                     esc(t.id), esc(t.title), esc(t.courseName),
-                    t.estimateMinutes.toString(), t.spentMinutes.toString(), esc(t.deadline),
-                    t.priority.toString(), esc(t.notes), if (t.done) "1" else "0",
-                    esc(t.createdAt), t.chunkMinutes.toString(),
+                    "0", "0", esc(t.deadline),
+                    "1", esc(t.notes), if (t.done) "1" else "0",
+                    esc(t.createdAt), "-1",
                     if (t.daily) "1" else "0", esc(t.completedOn),
-                    esc(t.earliestStart), "",
-                    if (t.estimateUnknown) "1" else "0",
+                    "", "",
+                    "0",
                     esc(t.reminderAt),
                 ).joinToString("\t")
             )
@@ -173,18 +173,13 @@ object Codec {
                         id = id,
                         title = unesc(f.getOrNull(2).orEmpty()),
                         courseName = unesc(f.getOrNull(3).orEmpty()),
-                        estimateMinutes = (f.getOrNull(4)?.toIntOrNull() ?: 60).coerceIn(1, 100_000),
-                        spentMinutes = (f.getOrNull(5)?.toIntOrNull() ?: 0).coerceAtLeast(0),
+                        // 第 4-7、11、14-16 列是已退役字段，读旧备份时跳过。
                         deadline = unesc(f.getOrNull(6).orEmpty()),
-                        priority = (f.getOrNull(7)?.toIntOrNull() ?: 1).coerceIn(0, 2),
                         notes = unesc(f.getOrNull(8).orEmpty()),
                         done = f.getOrNull(9) == "1",
                         createdAt = unesc(f.getOrNull(10).orEmpty()),
-                        chunkMinutes = f.getOrNull(11)?.toIntOrNull() ?: -1,
                         daily = f.getOrNull(12) == "1",
                         completedOn = unesc(f.getOrNull(13).orEmpty()),
-                        earliestStart = unesc(f.getOrNull(14).orEmpty()),
-                        estimateUnknown = f.getOrNull(16) == "1",
                         reminderAt = unesc(f.getOrNull(17).orEmpty()),
                     )
                 }

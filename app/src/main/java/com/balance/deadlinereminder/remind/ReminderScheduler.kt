@@ -7,19 +7,18 @@ import android.content.Intent
 import android.os.Build
 import com.balance.deadlinereminder.data.Store
 import com.balance.deadlinereminder.data.nextTaskRefreshAt
-import com.balance.deadlinereminder.domain.PlanEngine
 import com.balance.deadlinereminder.domain.WeekCalc
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * 把四类通知提醒与一类维护任务挂成 AlarmManager 精确闹钟，全部落在 ReminderReceiver 上：
+ * 把三类通知提醒与一类维护任务挂成 AlarmManager 精确闹钟，全部落在 ReminderReceiver 上：
  *
- * 1. **上课提醒** —— 跟课表走，课前 N 分钟（原来的行为）。
- * 2. **任务时段提醒** —— 排出"什么时候做什么"之后，每个工作块的开始时刻提醒。
- * 3. **DDL 提醒** —— 每个任务只有一个提醒点：手填时刻优先，没填按截止前一天。
- * 4. **每日播报** —— 每天早上把今天要推进的事播一次。
- * 5. **任务刷新** —— 每天凌晨 4 点切换任务日并重排，不发送通知。
+ * 1. **上课提醒** —— 跟课表走，课前 N 分钟。
+ * 2. **DDL 提醒** —— 每个任务只有一个提醒点：手填时刻优先，没填按截止前一天。
+ * 3. **每日待办提醒** —— 每日待办每天在设定时刻提醒，默认 19:00。
+ * 4. **每日播报** —— 每天早上把今天的课程与待办播一次。
+ * 4. **任务刷新** —— 每天凌晨 4 点切换任务日并重排，不发送通知。
  *
  * 排窗是未来 [HORIZON_DAYS] 天，每次响铃、开机、改数据都全部重排一次。
  * 不常驻后台，也不会因为手机重启漏提醒。
@@ -27,8 +26,8 @@ import java.time.ZoneId
 object ReminderScheduler {
 
     const val ACTION_CLASS = "com.balance.deadlinereminder.REMIND_CLASS"
-    const val ACTION_SESSION = "com.balance.deadlinereminder.REMIND_SESSION"
     const val ACTION_DEADLINE = "com.balance.deadlinereminder.REMIND_DEADLINE"
+    const val ACTION_DAILY = "com.balance.deadlinereminder.REMIND_DAILY"
     const val ACTION_DIGEST = "com.balance.deadlinereminder.REMIND_DIGEST"
     const val ACTION_TASK_REFRESH = "com.balance.deadlinereminder.REFRESH_TASKS"
 
@@ -73,27 +72,21 @@ object ReminderScheduler {
             )
         }
 
-        // 2 + 3. 任务排程与 DDL 预警（都用同一份计划，算一次就够）
-        val unfinished = store.tasks.filter { !it.done }
-        val hasTaskWork = unfinished.any { it.remainingMinutes > 0 }
-        if (hasTaskWork) {
-            val plan = PlanEngine.build(settings, store.courses, store.tasks, now, HORIZON_DAYS)
-            if (settings.sessionReminderEnabled) {
-                plan.blocks.forEach { block ->
-                    add(
-                        group = 2,
-                        key = block.taskId + "@" + block.start,
-                        at = block.start,
-                        intent = sessionIntent(context, block.taskId, block.start, block.minutes),
-                    )
-                }
-            }
-        }
-
-        // 3. DDL 提醒：手填时刻是唯一提醒点，没填才用截止前一天；已过点的提醒不补发。
-        unfinished.forEach { task ->
+        // 2. DDL 提醒：手填时刻是唯一提醒点，没填才用截止前一天；已过点的提醒不补发。
+        store.tasks.filter { !it.done && !it.daily }.forEach { task ->
             val remindAt = task.effectiveReminderAt ?: return@forEach
             add(3, task.id + "@remind", remindAt, deadlineIntent(context, task.id, remindAt))
+        }
+
+        // 3. 每日待办：每天在设定时刻各挂一条；当天已勾掉的由接收端静音。
+        store.tasks.filter { it.daily }.forEach { task ->
+            val minute = task.dailyRemindMinute
+            var date = now.toLocalDate()
+            val horizon = now.plusDays(HORIZON_DAYS.toLong()).toLocalDate()
+            while (!date.isAfter(horizon)) {
+                add(4, task.id + "@daily@" + date, date.atTime(minute / 60, minute % 60), dailyIntent(context, task.id))
+                date = date.plusDays(1)
+            }
         }
 
         // 4. 每日播报
@@ -155,7 +148,7 @@ object ReminderScheduler {
         saveCodes(context, emptyList())
     }
 
-    private val ALL_ACTIONS = listOf(ACTION_CLASS, ACTION_SESSION, ACTION_DEADLINE, ACTION_DIGEST, ACTION_TASK_REFRESH)
+    private val ALL_ACTIONS = listOf(ACTION_CLASS, ACTION_DEADLINE, ACTION_DAILY, ACTION_DIGEST, ACTION_TASK_REFRESH)
 
     private fun pending(context: Context, alarm: Alarm, flags: Int): PendingIntent =
         PendingIntent.getBroadcast(context, alarm.code, alarm.intent, flags or PendingIntent.FLAG_IMMUTABLE)
@@ -178,19 +171,17 @@ object ReminderScheduler {
         putExtra(ReminderReceiver.EXTRA_STRONG, strong)
     }
 
-    private fun sessionIntent(context: Context, taskId: String, start: LocalDateTime, minutes: Int) =
-        Intent(context, ReminderReceiver::class.java).apply {
-            action = ACTION_SESSION
-            putExtra(TaskActionReceiver.EXTRA_TASK_ID, taskId)
-            putExtra(TaskActionReceiver.EXTRA_MINUTES, minutes)
-            putExtra(ReminderReceiver.EXTRA_KEY, "$taskId@$start")
-        }
-
     private fun deadlineIntent(context: Context, taskId: String, remindAt: LocalDateTime) =
         Intent(context, ReminderReceiver::class.java).apply {
             action = ACTION_DEADLINE
             putExtra(TaskActionReceiver.EXTRA_TASK_ID, taskId)
             putExtra(ReminderReceiver.EXTRA_KEY, remindAt.toString())
+        }
+
+    private fun dailyIntent(context: Context, taskId: String) =
+        Intent(context, ReminderReceiver::class.java).apply {
+            action = ACTION_DAILY
+            putExtra(TaskActionReceiver.EXTRA_TASK_ID, taskId)
         }
 
     private fun digestIntent(context: Context, date: java.time.LocalDate) =

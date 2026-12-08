@@ -34,18 +34,12 @@ class CodecTest {
         id = "t\t1",
         title = "写传播学报告\n带数据",
         courseName = "传播学",
-        estimateMinutes = 180,
-        spentMinutes = 60,
         deadline = "2026-10-20T23:59",
-        priority = 2,
         notes = "用去年的模板",
         done = false,
         createdAt = "2026-10-15T10:00",
-        chunkMinutes = 45,
         daily = true,
         completedOn = "2026-10-17",
-        earliestStart = "2026-10-18T08:30",
-        estimateUnknown = true,
         reminderAt = "2026-10-19T09:30",
     )
 
@@ -76,19 +70,16 @@ class CodecTest {
         val decoded = Codec.decode(
             "v2\nT\tlegacy\t旧任务\t\t60\t0\t\t1\t\t0\t2026-10-17T08:00\t-1\t1\t",
         ).tasks.single()
-        assertEquals("", decoded.earliestStart)
         assertEquals("", decoded.reminderAt)
-        assertEquals(false, decoded.estimateUnknown)
     }
 
     @Test
     fun 旧备份的依赖列被跳过且后续列保持原位() {
-        // 旧版第 15 列存依赖 ID 列表，第 16 列起是 estimateUnknown 与（更旧的备份里不存在的）reminderAt
+        // 旧版第 15 列存依赖 ID 列表，第 16 列是旧 estimateUnknown，第 17 列 reminderAt
         val decoded = Codec.decode(
             "v2\nT\tt1\t写报告\t\t60\t0\t2026-12-20T23:59\t1\t\t0\t2026-12-01T10:00\t-1\t0\t\t" +
                 "\tprep-outline,collect-data\t1\t2026-12-15T09:00",
         ).tasks.single()
-        assertEquals(true, decoded.estimateUnknown)
         assertEquals("2026-12-15T09:00", decoded.reminderAt)
     }
 
@@ -97,7 +88,7 @@ class CodecTest {
         val text = Codec.encode(ScheduleData(emptyList(), settings, listOf(task)))
         val cols = text.lineSequence().first { it.startsWith("T\t") }.split('\t')
         assertEquals("", cols[15])                    // 旧依赖列只留占位
-        assertEquals("1", cols[16])                  // estimateUnknown 仍在原位置
+        assertEquals("0", cols[16])                  // 已退役字段写默认值占位
         assertEquals("2026-10-19T09:30", cols[17])   // reminderAt 追加在行尾
     }
 

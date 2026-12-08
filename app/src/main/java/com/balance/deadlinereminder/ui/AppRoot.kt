@@ -209,7 +209,6 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
         if (id.isEmpty() || task != null) {
             TaskEditDialog(
                 task = task,
-                settings = settings,
                 onDismiss = { taskEditorId = null },
                 onSave = { updated ->
                     persistTasks { store.upsertTask(updated) }

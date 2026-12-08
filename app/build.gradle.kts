@@ -15,8 +15,8 @@ android {
         applicationId = "com.balance.deadlinereminder"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 9
+        versionName = "1.0.8"
     }
 
     // 发布签名：keystore.properties 在仓库外，不进版本库

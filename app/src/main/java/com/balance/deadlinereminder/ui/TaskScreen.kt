@@ -36,7 +36,7 @@ internal fun TaskScreen(
 ) {
     val occurrences = remember(settings, courses, today) { WeekCalc.coursesOn(settings, courses, today) }
     val pending = remember(tasks) {
-        tasks.filterNot { it.done }.sortedWith(compareBy({ it.deadlineTime ?: LocalDateTime.MAX }, { -it.priority }))
+        tasks.filterNot { it.done }.sortedBy { it.deadlineTime ?: LocalDateTime.MAX }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
@@ -65,7 +65,7 @@ private fun TodayCourses(occurrences: List<Occurrence>, modifier: Modifier = Mod
             Text("课程", style = MaterialTheme.typography.titleMedium)
         }
         HorizontalDivider()
-        if (occurrences.isEmpty()) Text("今天没课，铃声放假啦。", Modifier.padding(top = 14.dp))
+        if (occurrences.isEmpty()) Text("今天没课喵", Modifier.padding(top = 14.dp))
         occurrences.forEach { occurrence ->
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(occurrence.course.name, style = MaterialTheme.typography.bodyLarge)
@@ -94,7 +94,7 @@ private fun TodayTasks(
             TextButton(onClick = onCreate) { Text("＋ 新建待办") }
         }
         HorizontalDivider()
-        if (tasks.isEmpty()) Text("待办清空，可以歇一会儿。", Modifier.padding(top = 14.dp))
+        if (tasks.isEmpty()) Text("恭喜喵，没有事情了喵", Modifier.padding(top = 14.dp))
         tasks.forEach { task ->
             TodoRow(task, onEdit, onDone)
             HorizontalDivider()

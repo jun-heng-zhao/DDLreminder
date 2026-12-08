@@ -15,13 +15,13 @@ import androidx.core.app.NotificationManagerCompat
 import com.balance.deadlinereminder.MainActivity
 import com.balance.deadlinereminder.R
 
-/** 通知渠道 + 发通知。四类提醒各有自己的渠道，用户可以在系统里单独关掉某一类。 */
+/** 通知渠道 + 发通知。三类提醒各有自己的渠道，用户可以在系统里单独关掉某一类。 */
 object Notifier {
 
     const val CHANNEL_CLASS = "class_reminder"
     const val CHANNEL_CLASS_STRONG = "class_reminder_strong"
-    const val CHANNEL_SESSION = "ddl_session"
     const val CHANNEL_DDL = "ddl_deadline"
+    const val CHANNEL_DAILY = "daily_reminder"
     const val CHANNEL_DIGEST = "ddl_digest"
 
     fun ensureChannels(context: Context) {
@@ -46,14 +46,14 @@ object Notifier {
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_SESSION, "该做这件事了", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "排好的任务时段开始时提醒"
+            NotificationChannel(CHANNEL_DDL, "DDL 预警", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "待办到点提醒，可直接完成"
                 enableVibration(true)
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_DDL, "DDL 预警", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "临近截止时间时提醒，并给出剩余工作量"
+            NotificationChannel(CHANNEL_DAILY, "每日待办提醒", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "每日待办每天在设定时刻提醒，可直接完成"
                 enableVibration(true)
             }
         )
@@ -85,34 +85,27 @@ object Notifier {
         if (strong) playAlarm(context)
     }
 
-    /**
-     * 任务时段提醒：带两个按钮，不用打开应用就能登记进度或收工。
-     * [minutes] 是这一段计划的长度，也是"登记这段"按钮的分钟数。
-     */
-    fun showSession(context: Context, id: Int, taskId: String, title: String, text: String, minutes: Int) {
-        val actions = listOf(
-            NotificationCompat.Action(
-                android.R.drawable.checkbox_on_background, "登记 $minutes 分钟",
-                actionIntent(context, TaskActionReceiver.ACTION_TASK_PROGRESS, taskId, id, minutes),
-            ),
-            NotificationCompat.Action(
-                android.R.drawable.ic_menu_close_clear_cancel, "整件完成",
-                actionIntent(context, TaskActionReceiver.ACTION_TASK_DONE, taskId, id, 0),
-            ),
-        )
-        post(context, id, CHANNEL_SESSION, title, text, false, actions)
-    }
-
-    /** DDL 预警：剩余工作量和"按计划能不能赶上"都在正文里。 */
+    /** DDL 提醒：到点的待办，可从通知直接完成。 */
     fun showDeadline(context: Context, id: Int, taskId: String, title: String, text: String, urgent: Boolean) {
         val actions = listOf(
             NotificationCompat.Action(
                 android.R.drawable.checkbox_on_background, "完成",
-                actionIntent(context, TaskActionReceiver.ACTION_TASK_DONE, taskId, id, 0),
+                actionIntent(context, TaskActionReceiver.ACTION_TASK_DONE, taskId, id),
             ),
         )
         post(context, id, CHANNEL_DDL, title, text, urgent, actions)
         if (urgent) playAlarm(context)
+    }
+
+    /** 每日待办到点提醒：可从通知直接完成，当天不再响。 */
+    fun showDaily(context: Context, id: Int, taskId: String, title: String) {
+        val actions = listOf(
+            NotificationCompat.Action(
+                android.R.drawable.checkbox_on_background, "完成",
+                actionIntent(context, TaskActionReceiver.ACTION_TASK_DONE, taskId, id),
+            ),
+        )
+        post(context, id, CHANNEL_DAILY, "每日待办：$title", "今天记得做这件事。", false, actions)
     }
 
     /** 每日播报。 */
@@ -183,13 +176,11 @@ object Notifier {
         actionName: String,
         taskId: String,
         notificationId: Int,
-        minutes: Int,
     ): PendingIntent {
         val intent = Intent(context, TaskActionReceiver::class.java).apply {
             action = actionName
             putExtra(TaskActionReceiver.EXTRA_TASK_ID, taskId)
             putExtra(TaskActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
-            putExtra(TaskActionReceiver.EXTRA_MINUTES, minutes)
         }
         // extras 不参与 PendingIntent 的身份判定，所以 requestCode 必须一条通知一个
         val code = taskId.hashCode() * 31 + actionName.hashCode() + notificationId

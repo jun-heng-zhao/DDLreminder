@@ -134,35 +134,15 @@ class Store private constructor(private val appContext: Context) {
         return next
     }
 
-    /** 登记投入：完成一段就累加，累加到预估耗时即视为做完。 */
-    fun addSpent(taskId: String, minutes: Int): List<Task> {
-        val taskDay = taskDayAt(LocalDateTime.now())
-        val next = tasks.map { task ->
-            if (task.id != taskId) task
-            else {
-                val spent = (task.spentMinutes + minutes).coerceAtLeast(0)
-                val done = task.done || spent >= task.estimateMinutes
-                task.copy(
-                    spentMinutes = spent,
-                    done = done,
-                    completedOn = if (task.daily && done) taskDay.toString() else task.completedOn,
-                )
-            }
-        }
-        update(tasks = next, taskDay = taskDay)
-        return tasks
-    }
-
     fun setTaskDone(taskId: String, done: Boolean): List<Task> {
         val taskDay = taskDayAt(LocalDateTime.now())
         val next = tasks.map { task ->
             if (task.id != taskId) task
             else if (done) task.copy(
                 done = true,
-                spentMinutes = maxOf(task.spentMinutes, task.estimateMinutes),
                 completedOn = if (task.daily) taskDay.toString() else task.completedOn,
             )
-            else task.copy(done = false, spentMinutes = 0, completedOn = if (task.daily) "" else task.completedOn)
+            else task.copy(done = false, completedOn = if (task.daily) "" else task.completedOn)
         }
         update(tasks = next, taskDay = taskDay)
         return tasks
@@ -194,7 +174,7 @@ fun refreshDailyTaskStates(tasks: List<Task>, today: LocalDate): List<Task> {
     return tasks.mapNotNull { task ->
         if (task.id in completedTaskIds) return@mapNotNull null
         if (task.daily && task.done && task.completedOn != date) {
-            task.copy(done = false, spentMinutes = 0, completedOn = "")
+            task.copy(done = false, completedOn = "")
         } else {
             task
         }

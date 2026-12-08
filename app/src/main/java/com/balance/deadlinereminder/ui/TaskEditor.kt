@@ -12,11 +12,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.balance.deadlinereminder.data.AppSettings
 import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.data.formatDateTime
+import com.balance.deadlinereminder.data.parseClockMinute
 import com.balance.deadlinereminder.data.parseDateTime
-import com.balance.deadlinereminder.data.priorityName
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,37 +25,35 @@ import java.util.UUID
 @Composable
 internal fun TaskEditDialog(
     task: Task?,
-    settings: AppSettings,
     onDismiss: () -> Unit,
     onSave: (Task) -> Unit,
     onDelete: ((Task) -> Unit)?,
 ) {
-    val initialEstimate = (task?.estimateMinutes ?: settings.focusChunkMinutes).toString()
     var title by rememberSaveable(task?.id) { mutableStateOf(task?.title.orEmpty()) }
     var notes by rememberSaveable(task?.id) { mutableStateOf(task?.notes.orEmpty()) }
     var deadline by rememberSaveable(task?.id) { mutableStateOf(task?.deadline.orEmpty()) }
     var reminder by rememberSaveable(task?.id) { mutableStateOf(task?.reminderAt.orEmpty()) }
-    var earliest by rememberSaveable(task?.id) { mutableStateOf(task?.earliestStart.orEmpty()) }
-    var estimate by rememberSaveable(task?.id) { mutableStateOf(initialEstimate) }
-    var unknown by rememberSaveable(task?.id) { mutableStateOf(task?.estimateUnknown ?: false) }
     var daily by rememberSaveable(task?.id) { mutableStateOf(task?.daily ?: false) }
-    var priority by rememberSaveable(task?.id) { mutableIntStateOf(task?.priority ?: 1) }
-    var expanded by rememberSaveable(task?.id) { mutableStateOf(false) }
     var picker by rememberSaveable(task?.id) { mutableStateOf<String?>(null) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var error by rememberSaveable(task?.id) { mutableStateOf("") }
     val dirty = title != task?.title.orEmpty() || notes != task?.notes.orEmpty() ||
         deadline != task?.deadline.orEmpty() || reminder != task?.reminderAt.orEmpty() ||
-        earliest != task?.earliestStart.orEmpty() || estimate != initialEstimate ||
-        unknown != (task?.estimateUnknown ?: false) || daily != (task?.daily ?: false) ||
-        priority != (task?.priority ?: 1)
+        daily != (task?.daily ?: false)
     val close = { if (dirty) confirmDiscard = true else onDismiss() }
     val now = LocalDateTime.now()
     val defaultReminder = if (daily) null else parseDateTime(deadline)?.minusDays(1)
-    val reminderLabel = parseDateTime(reminder)?.let {
-        if (it.isAfter(now)) dateTimeLabel(it) else "${dateTimeLabel(it)} · 已过"
-    } ?: defaultReminder?.takeIf { it.isAfter(now) }?.let(::dateTimeLabel) ?: "待选时间"
+    val reminderLabel = when {
+        daily -> {
+            val minute = parseClockMinute(reminder) ?: 19 * 60
+            val time = "%02d:%02d".format(minute / 60, minute % 60)
+            if (reminder.isBlank()) "每天 $time 提醒（默认）" else "每天 $time 提醒"
+        }
+        else -> parseDateTime(reminder)?.let {
+            if (it.isAfter(now)) dateTimeLabel(it) else "${dateTimeLabel(it)} · 已过"
+        } ?: defaultReminder?.takeIf { it.isAfter(now) }?.let(::dateTimeLabel) ?: "待选时间"
+    }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -65,19 +62,13 @@ internal fun TaskEditDialog(
                     TextButton(onClick = close) { Text("返回") }
                     Text(if (task == null) "新建待办" else "编辑待办", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(onClick = {
-                        val minutes = estimate.toIntOrNull() ?: 0
-                        error = when {
-                            title.isBlank() -> "请填写事件名"
-                            !unknown && minutes <= 0 -> "预估分钟必须大于 0"
-                            else -> ""
-                        }
+                        error = if (title.isBlank()) "请填写事件名" else ""
                         if (error.isEmpty()) {
                             val previous = task ?: Task(id = UUID.randomUUID().toString(), title = "")
                             onSave(previous.copy(
                                 title = title.trim(), notes = notes.trim(), deadline = if (daily) "" else deadline,
-                                reminderAt = reminder, earliestStart = earliest, priority = priority, daily = daily,
-                                estimateMinutes = if (unknown) task?.estimateMinutes ?: settings.focusChunkMinutes else minutes,
-                                estimateUnknown = unknown, createdAt = previous.createdAt.ifBlank { formatDateTime(now) },
+                                reminderAt = reminder, daily = daily,
+                                createdAt = previous.createdAt.ifBlank { formatDateTime(now) },
                             ))
                         }
                     }) { Text("保存") }
@@ -92,18 +83,7 @@ internal fun TaskEditDialog(
                         OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("正文") }, minLines = 4)
                         if (!daily) DateTimeRow("截止时间", parseDateTime(deadline)?.let(::dateTimeLabel) ?: "选择日期和时间", { picker = "deadline" }, if (deadline.isNotBlank()) ({ deadline = "" }) else null)
                         DateTimeRow("提醒时间", reminderLabel, { picker = "reminder" }, if (reminder.isNotBlank()) ({ reminder = "" }) else null)
-                        TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起更多选项" else "更多选项") }
-                        if (expanded) {
-                            OutlinedTextField(estimate, { estimate = it.filter(Char::isDigit); error = "" }, Modifier.fillMaxWidth(), label = { Text("预估分钟") }, singleLine = true, enabled = !unknown)
-                            EditorToggle("预计耗时未知", unknown) { unknown = it }
-                            if (task == null) EditorToggle("每日待办", daily) { daily = it }
-                            DateTimeRow("最早开始", parseDateTime(earliest)?.let(::dateTimeLabel) ?: "随时", { picker = "earliest" }, if (earliest.isNotBlank()) ({ earliest = "" }) else null)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                (0..2).forEach { value ->
-                                    FilterChip(selected = priority == value, onClick = { priority = value }, label = { Text(priorityName(value)) })
-                                }
-                            }
-                        }
+                        EditorToggle("每日待办", daily) { daily = it; if (it) reminder = ""; error = "" }
                         if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodyMedium)
                         if (task != null && onDelete != null) TextButton(onClick = { confirmDelete = true }) { Text("删除待办") }
                     }
@@ -112,18 +92,20 @@ internal fun TaskEditDialog(
         }
     }
     picker?.let { field ->
-        val initial = when (field) {
-            "deadline" -> parseDateTime(deadline) ?: now.toLocalDate().atTime(23, 59)
-            "earliest" -> parseDateTime(earliest) ?: now.toLocalDate().atTime(8, 0)
-            else -> parseDateTime(reminder) ?: defaultReminder?.takeIf { it.isAfter(now) } ?: now.plusMinutes(5)
-        }
-        DateTimeDialog(field, initial, onDismiss = { picker = null }) { selected ->
-            when (field) {
-                "deadline" -> deadline = formatDateTime(selected)
-                "earliest" -> earliest = formatDateTime(selected)
-                else -> reminder = formatDateTime(selected)
+        if (field == "reminder" && daily) {
+            ClockTimeDialog("提醒时间", parseClockMinute(reminder) ?: 19 * 60, 0..1439, onDismiss = { picker = null }) { minute ->
+                reminder = "%02d:%02d".format(minute / 60, minute % 60)
+                picker = null
             }
-            picker = null
+        } else {
+            val initial = when (field) {
+                "deadline" -> parseDateTime(deadline) ?: now.toLocalDate().atTime(23, 59)
+                else -> parseDateTime(reminder) ?: defaultReminder?.takeIf { it.isAfter(now) } ?: now.plusMinutes(5)
+            }
+            DateTimeDialog(field, initial, onDismiss = { picker = null }) { selected ->
+                if (field == "deadline") deadline = formatDateTime(selected) else reminder = formatDateTime(selected)
+                picker = null
+            }
         }
     }
     if (confirmDiscard || confirmDelete) AlertDialog(
