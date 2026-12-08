@@ -29,39 +29,32 @@
 
 ### 2.1 `Task`（`data/Task.kt`）
 
-| 字段              | 类型           | 默认值        | 说明                                                            |
-| ----------------- | -------------- | ------------- | --------------------------------------------------------------- |
-| `id`              | `String`       | 无（必填）    | `UUID.randomUUID().toString()`                                  |
-| `title`           | `String`       | 无（必填）    | 要做什么；保存时校验非空                                        |
-| `courseName`      | `String`       | `""`          | 关联的科目，可空；用来和课程对上，留空即私人事务                |
-| `estimateMinutes` | `Int`          | `60`          | 预估总耗时（分钟）                                              |
-| `spentMinutes`    | `Int`          | `0`           | 已投入时间（分钟），登记进度时累加                              |
-| `deadline`        | `String`       | `""`          | 截止时间，格式 `yyyy-MM-ddTHH:mm`；空串表示未填                 |
-| `priority`        | `Int`          | `1`           | `0`=低 `1`=中 `2`=高（`PRIORITY_NAMES = ["低","中","高"]`）     |
-| `notes`           | `String`       | `""`          | 备注                                                            |
-| `done`            | `Boolean`      | `false`       | 是否完成                                                        |
-| `createdAt`       | `String`       | `""`          | 创建时间，`formatDateTime()` 写入                               |
-| `chunkMinutes`    | `Int`          | `-1`          | 单个任务一次最多安排多久；`-1` 表示跟随全局 `focusChunkMinutes` |
-| `daily`           | `Boolean`      | `false`       | 是否为每日任务；完成状态保留到下一个凌晨 04:00                  |
-| `completedOn`     | `String`       | `""`          | 每日任务最近完成的任务日，格式 `yyyy-MM-dd`                     |
-| `earliestStart`   | `String`       | `""`          | 最早开始时间，格式同 `deadline`；到点前不参与排程               |
-| `dependencyIds`   | `List<String>` | `emptyList()` | 必须先实际完成的直接前置任务 ID                                 |
-| `estimateUnknown` | `Boolean`      | `false`       | 预计耗时是否未知；为真时暂不生成工作块                          |
+| 字段          | 类型      | 默认值     | 说明                                                              |
+| ------------- | --------- | ---------- | ----------------------------------------------------------------- |
+| `id`          | `String`  | 无（必填） | `UUID.randomUUID().toString()`                                    |
+| `title`       | `String`  | 无（必填） | 要做什么；保存时校验非空                                          |
+| `courseName`  | `String`  | `""`       | 关联的科目，可空；用来和课程对上，留空即私人事务                  |
+| `deadline`    | `String`  | `""`       | 截止时间，格式 `yyyy-MM-ddTHH:mm`；每日任务恒为空串               |
+| `notes`       | `String`  | `""`       | 正文                                                              |
+| `done`        | `Boolean` | `false`    | 是否完成（每日任务的完成状态只对当天有效）                        |
+| `createdAt`   | `String`  | `""`       | 创建时间，`formatDateTime()` 写入                                 |
+| `daily`       | `Boolean` | `false`    | 是否为每日任务；每天 04:00 后重新出现                             |
+| `completedOn` | `String`  | `""`       | 每日任务最近完成的任务日，格式 `yyyy-MM-dd`                        |
+| `reminderAt`  | `String`  | `""`       | 手选提醒时刻；普通待办为 `yyyy-MM-ddTHH:mm`，每日待办为 `HH:mm`   |
 
 派生属性（非存储字段）：
 
-| 成员                           | 定义                                                                              |
-| ------------------------------ | --------------------------------------------------------------------------------- |
-| `remainingMinutes`             | `(estimateMinutes - spentMinutes).coerceAtLeast(0)`                               |
-| `deadlineTime: LocalDateTime?` | `parseDateTime(deadline)`；`""` → `null`                                          |
-| `earliestStartTime`            | `parseDateTime(earliestStart)`；`""` → `null`                                     |
-| `progress: Float`              | `spentMinutes / estimateMinutes`，夹在 `0f..1f`；`estimateMinutes <= 0` 时为 `0f` |
-| `isOverdue(now)`               | `!done && deadlineTime?.isBefore(now) == true`                                    |
-| `chunk(settings)`              | `if (chunkMinutes > 0) chunkMinutes else settings.focusChunkMinutes`              |
+| 成员                            | 定义                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `deadlineTime: LocalDateTime?`  | `parseDateTime(deadline)`；`""` → `null`                                                    |
+| `effectiveReminderAt`           | `parseDateTime(reminderAt) ?: deadlineTime?.minusDays(1)`；两者皆空 → `null` 表示不提醒    |
+| `dailyRemindMinute`             | 每日待办的到点提醒时刻（当天第几分钟）；`reminderAt` 非空时按 `HH:mm` 解析，默认 `19:00`   |
+| `isOverdue(now)`                | `!done && deadlineTime?.isBefore(now) == true`                                              |
 
-解析容错（`parseDateTime`，`DATE_TIME_PATTERN = "yyyy-MM-dd'T'HH:mm"`）：把空格替换成 `T` 后依次尝试 `yyyy-MM-ddTHH:mm` → `LocalDateTime.parse` → 只有日期时补 `23:59`；都失败返回 `null`。
+### 2.2 `AppSettings` 的排程遗留字段（`data/Model.kt`）
 
-### 2.2 `AppSettings` 新增的排程字段（`data/Model.kt`）
+估时排程机制已整体移除；下列字段只为旧备份（`planner.txt` 的 S 行）兼容而保留，读取时落回默认值，界面不再暴露设置入口：
+
 
 | 字段                     | 类型      | 默认值                 | 含义                                         |
 | ------------------------ | --------- | ---------------------- | -------------------------------------------- |
@@ -113,142 +106,9 @@
 
 ---
 
-## 3. 排程算法规格（`domain/PlanEngine.kt`）
+## 3. 排程算法（已移除）
 
-`PlanEngine` 是 `object`，只做纯计算，不引用任何 Android API。入口：
-
-```kotlin
-fun build(
-    settings: AppSettings,
-    courses: List<Course>,
-    tasks: List<Task>,
-    now: LocalDateTime,
-    horizonDays: Int = HORIZON_DAYS,   // HORIZON_DAYS = 14
-): Plan
-```
-
-### 3.1 输入与窗口
-
-| 输入                                                             | 作用                                                       |
-| ---------------------------------------------------------------- | ---------------------------------------------------------- |
-| `settings.workWindowStart` / `workWindowEnd`                     | 每天可排活的时间窗                                         |
-| `settings.dailyCapMinutes`                                       | 每日总量上限                                               |
-| `settings.focusChunkMinutes` / `breakMinutes` / `minSlotMinutes` | 切块粒度、块间休息、最小可用空档                           |
-| `courses` + `settings`（含 `overrides`、`manualWeek`）           | 经 `WeekCalc.coursesOn()` 换算成当天的上课时间段，全部不排 |
-| `tasks`                                                          | 待排的工作量与截止时间                                     |
-| `now`                                                            | 所有判断的时间基准；显式传入以便单测固定时间               |
-
-窗口计算：
-
-- `horizon = now + 14 天`
-- `planUntil = if (无任何截止时间) horizon else min(horizon, 最晚截止时间)`
-- `freeMinutes` = `[now, planUntil]` 内所有空档分钟数之和
-- `requiredMinutes` = **所有未完成且耗时已知任务**的 `remainingMinutes` 之和（包含没截止时间和已过期的）
-
-每日空档（`freeSlots` → `daySlots`）规则：
-
-1. 从 `max(当天 workWindowStart, from)` 到 `min(当天 workWindowEnd, to)`。
-2. 逐条减去当天的上课时间段。
-3. 每日上限：从当天**最早**的空档开始累计 `dailyCapMinutes`，超出部分直接砍掉。
-4. 返回按时间升序的空档列表。
-
-`freeMinutesOn(settings, courses, date, now)` 是给 UI 用的单日版本（范围 `max(now, 当天 00:00)` ～ 当天 `23:59`）。
-
-### 3.2 排序规则
-
-**参与排程的任务**（`active`）依次过滤：`!done` → `!estimateUnknown` → `remainingMinutes > 0` → 未过期 → `earliestStartTime <= now` → 所有现存前置任务均已实际完成。不存在的依赖 ID 按已删除任务处理，不继续阻塞。
-
-排序：有截止时间的任务优先，按截止时间升序；同截止时间按重要程度、创建时间、标题稳定排序。无截止任务排在其后，按重要程度、创建时间、标题排序，在 14 天滚动窗口内填块。
-
-**结果列表**（`Plan.plans`）包含全部未完成任务，包括 `NO_DEADLINE`、`NOT_STARTED`、`BLOCKED`、`NEEDS_ESTIMATE` 与 `OVERDUE`；其中耗时未知、未到最早开始时间和依赖未满足的任务不填块。
-
-### 3.3 块的时长规则
-
-对每个空档，从空档起点开始循环：
-
-```text
-candidate = 第一个 remaining > 0 且 deadlineTime > cursor 的任务（按 3.2 顺序）
-left        = 该任务剩余分钟
-untilDdl    = cursor 到该任务截止时间的分钟数
-avail       = cursor 到空档结束的分钟数
-若 min(avail, untilDdl) < min(minSlotMinutes, left) → 放弃这个空档（break）
-give        = min(avail, untilDdl, left, chunk).coerceAtLeast(1)
-产出块 [cursor, cursor + give)，任务剩余时间 -= give
-cursor += give，且若 give >= chunk 再 += breakMinutes（排满一块才留休息）
-```
-
-- `chunk` = `task.chunk(settings)`，即任务自己的 `chunkMinutes`（>0 时）或全局 `focusChunkMinutes`。
-- 一件任务排不下时「能排多少排多少」，差额记在 `TaskPlan.shortfallMinutes = remainingMinutes - plannedMinutes`。
-- 输出 `Plan.blocks` 按时间升序，`WorkBlock(taskId, title, start, end)`，`minutes` 由起止时间算出。
-
-### 3.4 每件任务的结论（`TaskPlan`）
-
-| 字段             | 含义                                                      |
-| ---------------- | --------------------------------------------------------- |
-| `plannedMinutes` | 已排进去的分钟数；排不下时小于 `remainingMinutes`         |
-| `finishAt`       | 全部做完的时刻；排不下为 `null`                           |
-| `slackMinutes`   | `finishAt` 到 `deadline` 的分钟数；正数=富余，负数=来不及 |
-| `feasibility`    | 见下表                                                    |
-
-判定顺序（**短路的 `when`，顺序即优先级**）：
-
-1. `remainingMinutes == 0` → `DONE`
-2. `deadline.isBefore(now)` → `OVERDUE`
-3. `estimateUnknown` → `NEEDS_ESTIMATE`
-4. `earliestStartTime > now` → `NOT_STARTED`
-5. 存在未完成的现存前置任务 → `BLOCKED`
-6. `deadline == null` → `NO_DEADLINE`
-7. `finishAt == null` → `IMPOSSIBLE`
-8. `slack < tightThreshold(task)` → `TIGHT`
-9. 其余 → `COMFORTABLE`
-
-`tightThreshold(task) = max(30, task.estimateMinutes / 4)`（分钟）。
-
-| 状态             | 触发条件                           | 含义                               |
-| ---------------- | ---------------------------------- | ---------------------------------- |
-| `DONE`           | `remainingMinutes == 0`            | 已做完（登记满了，或手动标记完成） |
-| `NO_DEADLINE`    | `deadlineTime == null` 且未做完    | 已进入 14 天滚动计划，无 DDL 提醒  |
-| `NOT_STARTED`    | `earliestStartTime` 晚于 `now`     | 未到最早开始时间，暂不排程         |
-| `BLOCKED`        | 至少一个现存前置任务未实际完成     | 等待前置任务完成                   |
-| `NEEDS_ESTIMATE` | `estimateUnknown == true`          | 等待补充预计耗时                   |
-| `OVERDUE`        | `deadlineTime` 早于 `now` 且未做完 | 已过期                             |
-| `IMPOSSIBLE`     | 窗口内没排出完整结果               | 按现在的时间表做不完               |
-| `TIGHT`          | 富余 < `max(30, estimate/4)` 分钟  | 排得下但几乎踩点                   |
-| `COMFORTABLE`    | 其余                               | 排得下且富余充足                   |
-
-### 3.5 边界情况
-
-| 情况                                                         | 行为                                                                                                                      |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| **无截止时间**（`deadline == ""`）                           | 在 14 天滚动窗口内参与排程，`feasibility = NO_DEADLINE`；产生工作块和时段提醒，但不产生 DDL 三级提醒。每日任务同样适用。  |
-| **未到最早开始时间**                                         | 不进入工作块分配，`feasibility = NOT_STARTED`；显示在进行中任务列表底部，到点重算后加入。                                 |
-| **前置任务未完成**                                           | 不进入工作块分配，`feasibility = BLOCKED`；前置任务实际完成后解锁。删除前置任务时清理其他任务中的引用。                   |
-| **预计耗时未知**                                             | 不进入工作块分配，`feasibility = NEEDS_ESTIMATE`；不产生时段提醒，但已有截止时间仍产生 DDL 三级提醒。                     |
-| **已过期**（`deadlineTime <= now`）                          | 不进入 `active`，不排块；`feasibility = OVERDUE`；出现在任务页顶部风险提示里。                                            |
-| **已完成**（`done == true`）                                 | 被 `!it.done` 过滤掉，既不出现在 `plans` 也不出现在 `requiredMinutes`。已完成任务不再有任何提醒。                         |
-| **已完成但只登记了一半**（`done == true, spent < estimate`） | 同样被整体排除。（`Store.setTaskDone(id, true)` 会把 `spentMinutes` 抬到 `max(spent, estimate)`，所以正常路径不会出现。） |
-| **`remainingMinutes == 0` 但 `done == false`**               | 进入 `plans`，判定为 `DONE`，不排块。`Store.addSpent` 在 `spent >= estimate` 时会顺手把 `done` 置 `true`。                |
-| **排不下**                                                   | 排出能排的部分（可能一个块都没有），`finishAt = null`，`feasibility = IMPOSSIBLE`，`shortfallMinutes > 0`。               |
-| **截止时间落在空档中间**                                     | `untilDdl` 截断该块，块在截止时刻前结束，不会跨越截止时间。                                                               |
-| **剩余空档短于 `minSlotMinutes`**（或短于任务剩余时间）      | 停止在这个空档继续切块（`break`，不是 `continue`），剩余时间留给后面的空档。                                              |
-| **空档不足 1 分钟 / 逾期 `from >= to`**                      | `freeSlots` 直接返回空列表。                                                                                              |
-| **`sleepMinute <= wakeMinute`**                              | `workWindowEnd` 兜底为 `workWindowStart + 30`，不会出现负长度窗口。                                                       |
-| **一件任务被拆到多个空档**                                   | 允许；`blocks.filter { it.taskId == ... }` 汇总，`finishAt` 取最后一个块的 `end`。                                        |
-| **`give` 计算为 0**                                          | `coerceAtLeast(1)` 保证至少 1 分钟，配合上面的 `break` 条件不会死循环。                                                   |
-
-### 3.6 `Plan` 上的查询
-
-| 成员              | 行为                                                                      |
-| ----------------- | ------------------------------------------------------------------------- |
-| `planFor(taskId)` | 取某件任务的 `TaskPlan`                                                   |
-| `blocksOn(date)`  | 某天的工作块                                                              |
-| `nextBlock()`     | `blocks` 中第一个 `end` 晚于 `generatedAt` 的块（「下一件事」卡的数据源） |
-| `riskyPlans`      | `feasibility` 为 `IMPOSSIBLE` 或 `OVERDUE` 的任务（风险提示卡的数据源）   |
-| `tightPlans`      | `feasibility` 为 `TIGHT` 的任务                                           |
-
-重算时机（`ui/AppRoot.kt`）：`remember(courses, settings, tasks, today, planRefresh)` 触发，即课表/设置/任务变化、自然日跨日、任务日跨过 04:00、或前台每约 5 分钟（`ticks % 10`，30 秒一次 tick）刷新一次。课程和日历日期仍按 00:00 自然日切换；只有每日任务使用 `taskDayAt(now) = now - 4 小时` 的业务日期。
-
----
+估时驱动的排程引擎（`domain/PlanEngine.kt`、工作块、时段提醒、前置依赖）已随「更多选项」字段一起移除。待办不再摊排到课程空档：只有截止时间与单一提醒时刻，到点直接通知。
 
 ## 4. 提醒规格
 
@@ -258,33 +118,25 @@ cursor += give，且若 give >= chunk 再 += breakMinutes（排满一块才留�
 | ----------------------- | ------------ | -------------------- | ------------------------------------------- |
 | `class_reminder`        | 上课提醒     | `IMPORTANCE_HIGH`    | 课前 N 分钟提醒上课地点                     |
 | `class_reminder_strong` | 上课强提醒   | `IMPORTANCE_HIGH`    | 渠道声音设为闹钟音 + 震动；另由代码自己放音 |
-| `ddl_session`           | 该做这件事了 | `IMPORTANCE_HIGH`    | 排好的任务时段开始时提醒                    |
-| `ddl_deadline`          | DDL 预警     | `IMPORTANCE_HIGH`    | 临近截止时间时提醒，并给出剩余工作量        |
+| `ddl_deadline`          | DDL 预警     | `IMPORTANCE_HIGH`    | 待办到点提醒，带「完成」按钮                |
+| `daily_reminder`        | 每日待办提醒 | `IMPORTANCE_HIGH`    | 每日待办每天到点提醒，带「完成」按钮        |
 | `ddl_digest`            | 今日计划播报 | `IMPORTANCE_DEFAULT` | 每天早上播报今天要推进什么                  |
 
-所有通知：小图标 `R.drawable.ic_notify_clock`，`BigTextStyle`，点击打开 `MainActivity`，`setAutoCancel(true)`；强提醒额外 `PRIORITY_MAX`、`CATEGORY_ALARM`、震动序列 `0,600,300,600,300,600`。通知 id 由 `ReminderScheduler.notificationId(key) = key.hashCode() and 0x7fffffff` 算出（同一工作块重复提醒会覆盖而不是堆叠）。`areNotificationsEnabled()` 为 false 时静默放弃。
+所有通知：小图标 `R.drawable.ic_notify_clock`，`BigTextStyle`，点击打开 `MainActivity`，`setAutoCancel(true)`；强提醒额外 `PRIORITY_MAX`、`CATEGORY_ALARM`、震动序列 `0,600,300,600,300,600`。通知 id 由 `ReminderScheduler.notificationId(key) = key.hashCode() and 0x7fffffff` 算出（同一条目重复提醒会覆盖而不是堆叠）。`areNotificationsEnabled()` 为 false 时静默放弃。
 
-### 4.2 触发器
+### 4.2 触发器（`remind/ReminderScheduler.kt`）
 
-`remind/ReminderScheduler.kt` 在**应用启动、响铃、开机/换包/改时间、数据变更**时整体 `reschedule()`：先 `cancelAll()`，再重算全部闹钟。上课提醒、任务时段提醒、每日播报的窗口是 `HORIZON_DAYS = 8` 天；DDL 三级提醒逐件遍历未完成任务、不受窗口限制（只要求截止时间晚于 now）。全部闹钟总量上限 `MAX_ALARMS = 200` 条；04:00 任务刷新固定预留 1 个名额，其余按触发时刻排序后截断。早于 `now + 5 秒`（`MIN_LEAD_MILLIS`）的闹钟直接丢弃、不补发。
+应用启动、每次响铃、开机/换包/改时间、数据变更时整体 `reschedule()`：先 `cancelAll()`，再重算全部闹钟。上课提醒、每日待办提醒、每日播报的窗口是 `HORIZON_DAYS = 8` 天；DDL 提醒逐件遍历未完成的普通待办、不受窗口限制。闹钟总量上限 `MAX_ALARMS = 200` 条；04:00 任务刷新固定预留 1 个名额，其余按触发时刻排序后截断。早于 `now + 5 秒`（`MIN_LEAD_MILLIS`）的闹钟直接丢弃、不补发。
 
-| #   | 提醒             | 触发时刻                                                       | 收件 Intent action                          | 开关                                                                 |
-| --- | ---------------- | -------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------- |
-| 1   | 上课提醒         | 每节课开始前 `WeekCalc.reminderMinutes(course, settings)` 分钟 | `com.balance.deadlinereminder.REMIND_CLASS` | 始终开启                                                             |
-| 2   | 任务时段开始     | 每个工作块的 `start`                                           | `...REMIND_SESSION`                         | `sessionReminderEnabled`，且存在 `remainingMinutes > 0` 的未完成任务 |
-| 3   | DDL 预警（三级） | 见下表                                                         | `...REMIND_DEADLINE`                        | 任务有截止时间且晚于 now                                             |
-| 4   | 每日播报         | 从今天起 8 天内每天 `digestMinute` 时刻                        | `...REMIND_DIGEST`                          | `digestEnabled`                                                      |
-| 5   | 任务列表刷新     | 严格晚于当前时刻的下一次本地 04:00                             | `...REFRESH_TASKS`                          | 始终开启；复位每日任务并整体重排，不发送通知                         |
+| #   | 提醒         | 触发时刻                                                            | Intent action                     | 开关                                  |
+| --- | ------------ | ------------------------------------------------------------------- | --------------------------------- | ------------------------------------- |
+| 1   | 上课提醒     | 每节课开始前 `WeekCalc.reminderMinutes(course, settings)` 分钟      | `...REMIND_CLASS`                 | 始终开启                              |
+| 2   | DDL 提醒     | `effectiveReminderAt`（手选优先，默认截止前一天同一时刻）           | `...REMIND_DEADLINE`              | 任务未完成且时刻晚于 now             |
+| 3   | 每日待办提醒 | 每日任务从今天起 8 天内每天 `dailyRemindMinute` 时刻，默认 19:00     | `...REMIND_DAILY`                 | 任务 `daily == true`；当天已勾掉则响铃时静音 |
+| 4   | 每日播报     | 从今天起 8 天内每天 `digestMinute` 时刻                              | `...REMIND_DIGEST`                | `digestEnabled`                       |
+| 5   | 任务列表刷新 | 严格晚于当前时刻的下一次本地 04:00                                  | `...REFRESH_TASKS`                | 始终开启；复位每日任务并整体重排，不发送通知 |
 
-DDL 三级（`LEVEL_WARN / LEVEL_URGENT / LEVEL_FINAL`）：
-
-| 级别     | 触发时刻                                   | 行为                                           |
-| -------- | ------------------------------------------ | ---------------------------------------------- |
-| `warn`   | `deadline - ddlWarnHours`（默认 24 小时）  | 发通知，正文含剩余工作量与「按计划能不能赶上」 |
-| `urgent` | `deadline - ddlUrgentHours`（默认 3 小时） | 发通知，并 `playAlarm()` 响铃                  |
-| `final`  | `deadline` 当刻                            | 发通知，并 `playAlarm()` 响铃                  |
-
-`playAlarm()` 用 `MediaPlayer` 走 `USAGE_ALARM` 音频流循环播放系统闹钟音，20 秒后停止并释放（渠道声音在 HyperOS 上不一定响，所以自己放）。
+接收端（`ReminderReceiver`）响铃那一刻复核：任务仍存在、未完成（每日任务还要 `daily == true` 且当前时刻不早于设定时刻），条件不满足就不打扰。`playAlarm()` 用 `MediaPlayer` 走 `USAGE_ALARM` 音频流循环播放系统闹钟音，20 秒后停止并释放（渠道声音在 HyperOS 上不一定响，所以自己放）。
 
 闹钟类型：`RTC_WAKEUP`；`SDK < S` 或 `canScheduleExactAlarms()` 为 true 时用 `setExactAndAllowWhileIdle`，否则退化为 `setAndAllowWhileIdle`。
 
@@ -292,15 +144,12 @@ DDL 三级（`LEVEL_WARN / LEVEL_URGENT / LEVEL_FINAL`）：
 
 ### 4.3 通知动作（`remind/TaskActionReceiver.kt`）
 
-| 通知                       | 按钮          | action                 | 效果                                                            |
-| -------------------------- | ------------- | ---------------------- | --------------------------------------------------------------- |
-| 任务时段（`showSession`）  | `登记 N 分钟` | `ACTION_TASK_PROGRESS` | `Store.addSpent(taskId, minutes)`，`minutes` = 这一段计划的长度 |
-| 任务时段                   | `整件完成`    | `ACTION_TASK_DONE`     | `Store.setTaskDone(taskId, true)`                               |
-| DDL 预警（`showDeadline`） | `完成`        | `ACTION_TASK_DONE`     | `Store.setTaskDone(taskId, true)`                               |
+| 通知           | 按钮   | action             | 效果                            |
+| -------------- | ------ | ------------------ | ------------------------------- |
+| DDL 预警       | `完成` | `ACTION_TASK_DONE` | `Store.setTaskDone(taskId, true)` |
+| 每日待办提醒   | `完成` | `ACTION_TASK_DONE` | 同上；每日任务当天隐藏、次日复位 |
 
 动作执行后取消对应通知并触发 `reschedule()`。`PendingIntent` 的 requestCode 由 `taskId.hashCode() * 31 + actionName.hashCode() + notificationId` 算出（`extras` 不参与 PendingIntent 身份判定，必须一条通知一个 code）。设置页另有 `Notifier.testNotification()`，固定 id `990_001`、走 `ddl_digest` 渠道，仅用于验证权限。
-
----
 
 ## 5. UI 结构（`ui/AppRoot.kt`）
 
@@ -334,34 +183,15 @@ DDL 三级（`LEVEL_WARN / LEVEL_URGENT / LEVEL_FINAL`）：
 ### 构建与测试
 
 - [ ] `cd /home/Balance/AgentWork/Projects/DeadlineReminder && ./gradlew :app:testDebugUnitTest :app:assembleDebug` 成功退出，`app/build/outputs/apk/debug/app-debug.apk` 生成。
-- [ ] `app/src/test/java/com/balance/deadlinereminder/` 下全部测试类与 `@Test` 全绿；其中 `PlanEngineTest.kt` 覆盖排程约束，`DailyTaskTest.kt` 覆盖 03:59 / 04:00 任务日边界。
-- [ ] `PlanEngineTest.kt` 不引用任何 Android API（`PlanEngine` 与 `WeekCalc` 是纯 Kotlin）。
-
-### 排程
-
-- [ ] 两件任务截止时间不同时，先截止的先被排块；截止时间相同时 `priority` 高的先排。
-- [ ] 同一任务的两个工作块之间至少隔 `breakMinutes`（当上一块排满一个 `chunk` 时）；单块长度不超过 `chunk`。
-- [ ] 每天排给任务的总分钟数不超过 `dailyCapMinutes`，且不超出 `[workWindowStart, workWindowEnd]`。
-- [ ] 上课时间不出现在任何工作块里。
-- [ ] 任务的 `deadline` 落在空档中间时，该块在截止时刻前结束。
-- [ ] `deadline` 留空的任务：`feasibility == NO_DEADLINE`，仍产生工作块与时段提醒，但没有 DDL 三级提醒。
-- [ ] 未到 `earliestStart` 的任务：`feasibility == NOT_STARTED`、无工作块并显示在进行中任务底部；到点重算后加入。
-- [ ] 前置任务未完成时：`feasibility == BLOCKED` 且无工作块；前置任务实际完成后解锁。
-- [ ] 预计耗时未知时：`feasibility == NEEDS_ESTIMATE` 且无工作块、无时段提醒；有截止时间时仍保留 DDL 三级提醒。
-- [ ] 只有重要程度为高且紧急度为紧急的任务使用高红；仅一个条件成立、未开始、阻塞或待估时均不得高红。
-- [ ] 已过截止时间且未完成的任务：`feasibility == OVERDUE`，出现在任务页风险提示中。
-- [ ] `done == true` 的任务不出现在 `Plan.plans` 也不出现在 `requiredMinutes`。
-- [ ] 工作量超出窗口容量的任务：`feasibility == IMPOSSIBLE`，`finishAt == null`，`shortfallMinutes > 0`。
-- [ ] 富余时间小于 `max(30, estimateMinutes / 4)` 时状态为 `TIGHT`，否则为 `COMFORTABLE`。
-- [ ] `Plan.nextBlock()` 返回第一个 `end` 晚于 `generatedAt` 的块；跨过该时刻后重算不再返回它。
+- [ ] `app/src/test/java/com/balance/deadlinereminder/` 下全部测试类与 `@Test` 全绿；`DailyTaskTest.kt` 覆盖 03:59 / 04:00 任务日边界与每日默认提醒时刻。
 
 ### 提醒
 
-- [ ] 有截止时间且未完成的任务，在截止前 `ddlWarnHours`、前 `ddlUrgentHours`、截止当刻各收到一条 `ddl_deadline` 渠道的通知。
-- [ ] 任务时段开始时收到 `ddl_session` 渠道通知，按钮文字为「登记 N 分钟」+「整件完成」；点「登记 N 分钟」后任务 `spentMinutes` 增加 N 且通知消失。
-- [ ] 点「整件完成」后任务 `done == true`、`spentMinutes` 被抬到 `estimateMinutes`、该任务不再产生任何闹钟。
+- [ ] 手选提醒时刻的普通待办，在该时刻收到一条 `ddl_deadline` 渠道通知，带「完成」按钮；点「完成」后任务 `done == true`，不再产生任何闹钟。
+- [ ] 未手选提醒、有截止时间的待办，在截止前一天同一时刻收到提醒；时刻已过的显示「已过」并静默不补发。
+- [ ] 每日待办每天 `dailyRemindMinute`（默认 19:00）收到一条 `daily_reminder` 渠道通知；当天勾掉完成之后当天不再响，次日 04:00 复位后恢复。
+- [ ] 每日待办编辑器只弹时刻滚轮（00:00–23:59），无日期；标签显示「每天 HH:mm 提醒」，未手选时带「（默认）」。
 - [ ] `digestEnabled` 打开时，每天 `digestMinute` 收到一条 `ddl_digest` 通知；关掉后不收。
-- [ ] `sessionReminderEnabled` 关掉后不再收到任务时段通知，DDL 三级提醒不受影响。
 - [ ] 手机重启后闹钟自动重建（`BootReceiver`）。
 - [ ] 系统闹钟中存在下一次 04:00 的 `REFRESH_TASKS`；触发后每日任务复位并重排，普通已完成任务保持不变。
 - [ ] 通知权限被拒绝时不崩溃、不刷屏；设置页「发一条测试通知」在授权后能收到。

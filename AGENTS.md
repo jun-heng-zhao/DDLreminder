@@ -26,7 +26,7 @@ Android 原生（Kotlin + Jetpack Compose，minSdk 26，包名 `com.balance.dead
 - **Codec 兼容性**：`planner.txt` 新字段只能追加在行尾，并为缺失字段给默认值，否则会破坏旧备份。
 - 排程逻辑必须留在纯 Kotlin 的 `domain/PlanEngine.kt`，不得耦合 Android API，以便 JVM 单测。
 - 每日任务以本地 04:00 为任务日边界复位；00:00–03:59 属于前一任务日；普通已完成任务从列表移除。
-- **天气是唯一联网例外**：`weather/` 包默认关闭，开启后仅以 HTTPS 访问固定 host（`api.open-meteo.com`、`geocoding-api.open-meteo.com`），只发城市名与坐标；不申请定位权限，配置与缓存在私有 SharedPreferences(`weather`)，不进 `planner.txt`。入口为 `CalendarWeather(date)` 与 `WeatherSettings()`（`internal`）。
+- **天气是唯一联网例外**：`weather/` 包默认关闭，开启后仅以 HTTPS 访问固定 host（`api.open-meteo.com`），只发所选城市的坐标；城市从内置列表点选（`PRESET_CITIES`），不搜索、不查地名。不申请定位权限，配置与缓存在私有 SharedPreferences(`weather`)，不进 `planner.txt`。入口为 `CalendarWeather(date)` 与 `WeatherSettings()`（`internal`）。
 
 ## UI 约束
 
