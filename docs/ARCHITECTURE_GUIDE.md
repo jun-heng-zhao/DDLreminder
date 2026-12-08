@@ -211,7 +211,7 @@ T\t...
 #### 外部数据适配
 
 - `BuiltInHolidays.kt`：内置节假日和调休数据。
-- `DeviceCalendar.kt`：读取系统日历中的节假日。
+- `BuiltInHolidays.kt`：内置节假日和调休数据，设置→课表的「节假日导入」用它铺放假与补班。
 - `CalendarQueryCache.kt`：缓存日历查询，避免重复 IO。
 
 ### 3.4 领域层：`domain/`

@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Android 原生（Kotlin + Jetpack Compose，minSdk 26，包名 `com.balance.deadlinereminder`），把课表与 DDL 任务排进课程空档并做提醒。**全程离线**，数据写 `filesDir/planner.txt`。
+Android 原生（Kotlin + Jetpack Compose，minSdk 26，包名 `com.balance.deadlinereminder`），把课表与 DDL 任务排进课程空档并做提醒。课表与任务全程离线，数据写 `filesDir/planner.txt`；可选天气是唯一联网功能，默认关闭。
 
 ## 构建与验证
 
@@ -25,14 +25,15 @@ Android 原生（Kotlin + Jetpack Compose，minSdk 26，包名 `com.balance.dead
 - **没有 ViewModel 层，也没有 DI 框架（无 Hilt/Dagger）、没有数据库（无 Room）**。状态持有者是 `Store` 单例 + Compose 状态。若某建议要求引入这些，先说明理由并取得确认。
 - **Codec 兼容性**：`planner.txt` 新字段只能追加在行尾，并为缺失字段给默认值，否则会破坏旧备份。
 - 排程逻辑必须留在纯 Kotlin 的 `domain/PlanEngine.kt`，不得耦合 Android API，以便 JVM 单测。
-- 每日任务以本地 04:00 为任务日边界复位；00:00–03:59 属于前一任务日；普通已完成任务不自动删除。
+- 每日任务以本地 04:00 为任务日边界复位；00:00–03:59 属于前一任务日；普通已完成任务从列表移除。
+- **天气是唯一联网例外**：`weather/` 包默认关闭，开启后仅以 HTTPS 访问固定 host（`api.open-meteo.com`、`geocoding-api.open-meteo.com`），只发城市名与坐标；不申请定位权限，配置与缓存在私有 SharedPreferences(`weather`)，不进 `planner.txt`。入口为 `CalendarWeather(date)` 与 `WeatherSettings()`（`internal`）。
 
 ## UI 约束
 
-- 主导航固定三页：任务 / 日历 / 设置，任务页是首屏。`ScheduleScreen.kt` **当前未接线**（仅参与编译），不要假设它在导航里。
-- 布局用相对约束、对齐线、权重；**禁止用固定像素偏移或负 margin 修补视觉对齐**。Material 语义色跟随系统深浅色；红色只用于错误/紧急/删除等明确语义。
-- 任务主操作与任务名同处标题行；详情点标题区域展开，不额外加「详情/收起」。
-- 删除是可逆动作抽屉：只有已完成任务能左滑露出按钮，滑动本身不删除。
+- 主导航固定三页：今日 / 日历 / 设置，任务页是首屏。`ScheduleScreen.kt` **当前未接线**（仅参与编译），不要假设它在导航里。
+- 布局用相对约束、对齐线、权重；**禁止用固定像素偏移或负 margin 修补视觉对齐**。Material 语义色跟随系统深浅色；事件与日历使用中性色、文字标签和分隔线。
+- 待办行由完成方框与事件名组成；点击名称打开共享笔记编辑器。
+- 删除通过编辑器内确认操作；普通待办完成后移除，每日待办按任务日复位。
 
 ## 发布纪律
 

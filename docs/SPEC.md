@@ -109,7 +109,7 @@
 - `data/Codec.kt`：纯文本行格式，首行版本号 `v2`；每条记录一行，行首标记区分——`S` 设置、`P` 节次、`D` 日例外、`C` 课程、`T` 任务；字段用制表符分隔，`\`、制表符、换行分别转义为 `\\`、`\t`、`\n`。
 - 解码容忍坏行与旧文件：读到 `v1`（只有课表）时任务列表为空，其余字段走默认值；`blank` 行与无法解析的行直接跳过，不抛异常。**不改用 Room / JSON**：数据量极小（几十条），且纯 Kotlin 格式可直接跑 JVM 单测。
 - 唯一使用 `SharedPreferences` 的地方是 `remind/ReminderScheduler.kt`，键 `reminder_pending` / `codes`，用来记住已挂出的闹钟 requestCode 以便取消。
-- 不申请 `INTERNET` 权限（见 `app/src/main/AndroidManifest.xml`），也不申请 `READ_CALENDAR` 之外的外部数据权限。
+- 外部数据权限只申请网络 `INTERNET`（可选天气功能用，见 `app/src/main/AndroidManifest.xml`）；不申请定位、日历等其它权限。
 
 ---
 
