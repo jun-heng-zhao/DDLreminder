@@ -5,7 +5,9 @@ import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -20,8 +22,10 @@ object TimetableOcr {
     }
 
     suspend fun recognize(context: Context, uri: Uri): List<OcrBox> {
-        val image = InputImage.fromFilePath(context, uri)
+        // fromFilePath 要读文件，放到 IO 线程，识别结果在 ML Kit 自己的线程上回来
+        val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, uri) }
         return suspendCancellableCoroutine { cont ->
+            // 协程取消后 cont 已失效，结果回来也不会投递；识别任务本身随图片生命周期结束
             recognizer.process(image)
                 .addOnSuccessListener { text ->
                     val boxes = ArrayList<OcrBox>()

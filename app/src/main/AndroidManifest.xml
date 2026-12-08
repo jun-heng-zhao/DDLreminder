@@ -7,8 +7,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 读系统日历里的法定节假日，用来生成放假/调休 -->
-    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- 可选天气：仅 HTTPS 访问固定的 Open-Meteo 端点，默认关闭；明文流量沿用 Android 默认禁用 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

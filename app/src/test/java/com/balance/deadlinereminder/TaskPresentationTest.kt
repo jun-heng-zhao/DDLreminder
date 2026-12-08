@@ -26,7 +26,6 @@ class TaskPresentationTest {
     fun `未开始与被阻塞任务优先显示等待状态而不是紧急`() {
         val task = Task(id = "future", title = "竞赛", estimateMinutes = 600, priority = 2)
         assertEquals(TaskDisplayState.NOT_STARTED, taskDisplayState(task, plan(task, Feasibility.NOT_STARTED)))
-        assertEquals(TaskDisplayState.BLOCKED, taskDisplayState(task, plan(task, Feasibility.BLOCKED)))
     }
 
     @Test

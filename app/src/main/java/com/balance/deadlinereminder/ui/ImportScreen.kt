@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,21 +45,27 @@ import com.balance.deadlinereminder.data.PeriodTime
 import com.balance.deadlinereminder.ocr.CalendarParser
 import com.balance.deadlinereminder.ocr.GridParser
 import com.balance.deadlinereminder.ocr.ParseResult
-import com.balance.deadlinereminder.ocr.ParsedCourse
 import com.balance.deadlinereminder.ocr.PeriodParser
 import com.balance.deadlinereminder.ocr.TimetableOcr
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
-import java.util.UUID
 
-/** 三种图都能导入：课表、作息时间表、教学校历。 */
+/** 三种图都能导入：课表、作息时间表、教学校历。全程本机识别，不联网。 */
 private enum class ImportKind(val label: String, val hint: String) {
     TIMETABLE("课表图片", "教务系统的课表截图，或者手写课表的照片"),
     PERIODS("作息时间图片", "学校作息时间表，用来填每节课几点上下课"),
     CALENDAR("校历图片", "教学校历，用来定「第一周」是哪天、一学期多少教学周"),
+}
+
+/** 一次识别的落点：识别到什么、提示什么。过期请求的落点直接丢弃。 */
+private sealed interface RecognizeOutcome {
+    data class Timetable(val result: ParseResult) : RecognizeOutcome
+    data class Periods(val periods: List<PeriodTime?>) : RecognizeOutcome
+    data class Calendar(val result: CalendarParser.Result) : RecognizeOutcome
 }
 
 @Composable
@@ -73,6 +80,7 @@ fun ImportScreen(
     var kind by remember { mutableStateOf(ImportKind.TIMETABLE) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var statusIsError by remember { mutableStateOf(false) }
     var rawDump by remember { mutableStateOf("") }
 
     var drafts by remember { mutableStateOf<List<Course>>(emptyList()) }
@@ -81,63 +89,102 @@ fun ImportScreen(
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     var parsedPeriods by remember { mutableStateOf<List<PeriodTime?>>(emptyList()) }
     var calendarResult by remember { mutableStateOf<CalendarParser.Result?>(null) }
+    var coursesImported by remember { mutableStateOf(false) }
+    var periodsApplied by remember { mutableStateOf(false) }
+    var calendarApplied by remember { mutableStateOf(false) }
+
+    // 请求序号 + 任务引用：切类型、取消、重新选图都作废在途请求，晚到的结果一律丢弃
+    var requestSeq by remember { mutableIntStateOf(0) }
+    var recognizeJob by remember { mutableStateOf<Job?>(null) }
 
     fun resetResults() {
         drafts = emptyList()
         raws = emptyList()
         warnings = emptyList()
+        editingIndex = null
         parsedPeriods = emptyList()
         calendarResult = null
+        coursesImported = false
+        periodsApplied = false
+        calendarApplied = false
+        rawDump = ""
+    }
+
+    fun abortInFlight() {
+        requestSeq++
+        recognizeJob?.cancel()
+        recognizeJob = null
+        busy = false
     }
 
     val recognize: (Uri) -> Unit = { uri ->
+        abortInFlight()
+        val seq = requestSeq
+        val capturedKind = kind
         busy = true
         status = "识别中，请稍等…"
-        scope.launch {
-            runCatching {
+        statusIsError = false
+        resetResults()
+        recognizeJob = scope.launch {
+            val outcome = runCatching {
                 val boxes = TimetableOcr.recognize(context, uri)
+                if (seq != requestSeq) return@launch
                 rawDump = boxes.sortedWith(compareBy({ it.top }, { it.left }))
                     .joinToString("\n") { "x=${it.centerX} y=${it.centerY} | ${it.text}" }
                 runCatching { File(context.cacheDir, "ocr_dump.txt").writeText(rawDump) }
                 withContext(Dispatchers.Default) {
-                    when (kind) {
-                        ImportKind.TIMETABLE -> GridParser.parse(boxes, settings.totalWeeks)
-                        ImportKind.PERIODS -> PeriodParser.parse(boxes)
-                        ImportKind.CALENDAR -> CalendarParser.parse(boxes, LocalDate.now().year)
+                    when (capturedKind) {
+                        ImportKind.TIMETABLE -> RecognizeOutcome.Timetable(GridParser.parse(boxes, settings.totalWeeks))
+                        ImportKind.PERIODS -> RecognizeOutcome.Periods(PeriodParser.parse(boxes))
+                        ImportKind.CALENDAR -> RecognizeOutcome.Calendar(
+                            CalendarParser.parse(boxes, LocalDate.now().year)
+                        )
                     }
                 }
-            }.onSuccess { result ->
-                resetResults()
-                when (result) {
-                    is ParseResult -> {
-                        drafts = result.courses.map { it.toCourse() }
-                        raws = result.courses.map { it.rawText }
-                        warnings = result.warnings
-                        status = if (drafts.isEmpty()) "没识别出课程，换张更清晰的图，或手动添加"
-                        else "识别出 ${drafts.size} 门课，核对后导入"
-                    }
-                    is CalendarParser.Result -> {
-                        calendarResult = result
-                        status = if (result.firstWeekMonday != null) {
-                            "读到第一周周一：${result.firstWeekMonday}"
-                        } else {
-                            "没读到开学日期，看下面的线索在设置页手动填"
+            }
+            // 到这里 seq 已过期，说明期间切了类型、取消或重选了图，结果静默丢弃
+            if (seq != requestSeq) return@launch
+            busy = false
+            outcome
+                .onSuccess { landed ->
+                    when (landed) {
+                        is RecognizeOutcome.Timetable -> {
+                            drafts = landed.result.courses.map { ImportApply.toCourse(it) }
+                            raws = landed.result.courses.map { it.rawText }
+                            warnings = landed.result.warnings
+                            status = if (drafts.isEmpty()) {
+                                statusIsError = true
+                                "没识别出课程，换张更清晰的图重试，或在课表页手动添加"
+                            } else {
+                                "识别出 ${drafts.size} 门课，核对后再导入"
+                            }
+                        }
+                        is RecognizeOutcome.Periods -> {
+                            parsedPeriods = landed.periods
+                            val filled = landed.periods.count { it != null }
+                            status = when {
+                                landed.periods.isEmpty() -> {
+                                    statusIsError = true
+                                    "没读到作息时间，换张更清晰的图重试，或在设置页手动填"
+                                }
+                                else -> "读到 $filled 节时间，缺的节次保留原值，核对后应用"
+                            }
+                        }
+                        is RecognizeOutcome.Calendar -> {
+                            calendarResult = landed.result
+                            if (landed.result.firstWeekMonday != null || landed.result.totalWeeks != null) {
+                                status = "读到校历信息，核对预览后应用"
+                            } else {
+                                statusIsError = true
+                                status = "没读到开学日期或教学周数，换张更清晰的图重试，或去设置页手动填"
+                            }
                         }
                     }
-                    is List<*> -> {
-                        @Suppress("UNCHECKED_CAST")
-                        parsedPeriods = result as List<PeriodTime?>
-                        val filled = parsedPeriods.count { it != null }
-                        status = if (filled >= 4) "读到 $filled 节时间，核对后应用"
-                        else "没读到完整的作息时间，换张更清晰的图，或在设置页手动填"
-                    }
-                    else -> status = "识别完成"
                 }
-                busy = false
-            }.onFailure { e ->
-                status = "识别失败：${e.message ?: e::class.simpleName}"
-                busy = false
-            }
+                .onFailure { e ->
+                    statusIsError = true
+                    status = "识别失败：${e.message ?: e::class.simpleName}，可重试或换一张图"
+                }
         }
     }
 
@@ -147,6 +194,9 @@ fun ImportScreen(
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) recognize(uri)
     }
+    fun pickImage() {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
 
     Column(
         Modifier
@@ -155,17 +205,29 @@ fun ImportScreen(
             .padding(12.dp)
     ) {
         Text("导入", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text("图片只在本机识别，不联网。识别完先核对，再决定要不要应用。", fontSize = 12.sp)
+        Text("图片只在本机识别，不联网。识别完先核对，点应用才写入。", fontSize = 12.sp)
 
+        // 第 1 步：选类型。识别中禁止切换，防止结果落错类型。
+        Text(
+            "1 · 选择图片类型",
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
         FlowRow(Modifier.padding(vertical = 6.dp)) {
             ImportKind.entries.forEach { k ->
                 FilterChip(
                     selected = kind == k,
                     enabled = !busy,
                     onClick = {
-                        kind = k
-                        resetResults()
-                        status = ""
+                        if (k != kind) {
+                            abortInFlight()
+                            kind = k
+                            resetResults()
+                            status = ""
+                            statusIsError = false
+                        }
                     },
                     label = { Text(k.label) },
                     modifier = Modifier.padding(end = 6.dp),
@@ -174,13 +236,16 @@ fun ImportScreen(
         }
         Text(kind.hint, fontSize = 11.sp)
 
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-            Button(
-                onClick = {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                enabled = !busy,
-            ) { Text("相册选图") }
+        // 第 2 步：选图并识别。取消立即作废在途请求。
+        Text(
+            "2 · 选图识别",
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+            Button(onClick = { pickImage() }, enabled = !busy) { Text("相册选图") }
             Spacer(Modifier.width(8.dp))
             OutlinedButton(
                 onClick = { filePicker.launch(arrayOf("image/*")) },
@@ -189,13 +254,36 @@ fun ImportScreen(
             if (busy) {
                 Spacer(Modifier.width(12.dp))
                 CircularProgressIndicator(Modifier.width(22.dp).height(22.dp))
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    abortInFlight()
+                    status = "已取消，可以重新选图"
+                    statusIsError = false
+                }) { Text("取消") }
             }
         }
 
-        Text(status, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+        Text(
+            status,
+            fontSize = 13.sp,
+            color = if (statusIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        if (statusIsError && !busy) {
+            OutlinedButton(onClick = { pickImage() }) { Text("重新选图") }
+        }
+
+        // 第 3 步：核对与应用。每种类型的应用按钮只能生效一次。
+        Text(
+            "3 · 核对与应用",
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 12.dp),
+        )
 
         if (warnings.isNotEmpty()) {
-            Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Column(Modifier.padding(10.dp)) {
                     Text("识别提示", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     warnings.forEach { Text("· $it", fontSize = 12.sp) }
@@ -205,52 +293,51 @@ fun ImportScreen(
 
         if (parsedPeriods.isNotEmpty()) {
             parsedPeriods.forEachIndexed { index, period ->
-                Text(
-                    "第 ${index + 1} 节  " + (period?.let { "${it.startLabel}-${it.endLabel}" } ?: "（没读到，保留原值）"),
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(vertical = 1.dp),
-                )
+                val current = settings.periods.getOrNull(index)
+                val line = when {
+                    period != null && current != null && period == current ->
+                        "${period.startLabel}-${period.endLabel}（与现有一致）"
+                    period != null && current != null ->
+                        "${period.startLabel}-${period.endLabel}（原 ${current.startLabel}-${current.endLabel}）"
+                    period != null -> "${period.startLabel}-${period.endLabel}"
+                    current != null -> "没读到，保留 ${current.startLabel}-${current.endLabel}"
+                    else -> "没读到，当前没有这一节"
+                }
+                Text("第 ${index + 1} 节  $line", fontSize = 13.sp, modifier = Modifier.padding(vertical = 1.dp))
             }
+            Text("缺的节次保留现有时间，不会整体挪动。", fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
             Button(
                 onClick = {
-                    val merged = settings.periods.toMutableList()
-                    parsedPeriods.forEachIndexed { index, period ->
-                        if (period != null) {
-                            if (index < merged.size) merged[index] = period else merged += period
-                        }
-                    }
-                    onChangeSettings(settings.copy(periods = merged))
+                    onChangeSettings(settings.copy(periods = ImportApply.mergePeriods(settings.periods, parsedPeriods)))
+                    periodsApplied = true
                     status = "作息时间已应用，去设置页可以再改"
+                    statusIsError = false
                 },
-                modifier = Modifier.padding(top = 8.dp),
-            ) { Text("应用这份作息时间") }
+                enabled = !periodsApplied,
+                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+            ) { Text(if (periodsApplied) "已应用" else "应用这份作息时间") }
         }
 
         calendarResult?.let { result ->
             Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Column(Modifier.padding(10.dp)) {
-                    Text("从校历里读到的", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    Text("第一周周一：${result.firstWeekMonday ?: "没读到"}", fontSize = 13.sp)
-                    Text("教学周数：${result.totalWeeks?.toString() ?: "没读到"}", fontSize = 13.sp)
-                    Text("应用后会清除手动周次校准，改按校历开学日计算。", fontSize = 12.sp)
+                    Text("校历预览", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    ImportApply.calendarPreview(settings, result.firstWeekMonday, result.totalWeeks)
+                        .forEach { Text(it, fontSize = 13.sp, modifier = Modifier.padding(vertical = 1.dp)) }
+                    Text("应用后手动周次校准将被清除，周次按开学日计算。", fontSize = 12.sp)
                     result.hints.forEach { Text("· $it", fontSize = 11.sp) }
                 }
             }
             Button(
                 onClick = {
-                    onChangeSettings(
-                        settings.copy(
-                            termStartDate = result.firstWeekMonday ?: settings.termStartDate,
-                            totalWeeks = result.totalWeeks ?: settings.totalWeeks,
-                            manualWeek = 0,
-                            manualWeekMonday = "",
-                        )
-                    )
-                    status = "校历已应用，手动校准已清除，周次按开学日计算喵"
+                    onChangeSettings(ImportApply.applyCalendar(settings, result.firstWeekMonday, result.totalWeeks))
+                    calendarApplied = true
+                    status = "校历已应用，手动校准已清除，周次按开学日计算"
+                    statusIsError = false
                 },
-                enabled = result.firstWeekMonday != null || result.totalWeeks != null,
-                modifier = Modifier.padding(bottom = 8.dp),
-            ) { Text("应用到设置") }
+                enabled = (result.firstWeekMonday != null || result.totalWeeks != null) && !calendarApplied,
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) { Text(if (calendarApplied) "已应用" else "应用到设置") }
         }
 
         drafts.forEachIndexed { index, course ->
@@ -274,12 +361,22 @@ fun ImportScreen(
 
         if (drafts.isNotEmpty()) {
             Row(Modifier.padding(top = 8.dp)) {
-                Button(onClick = { onImportCourses(drafts) }) { Text("导入这 ${drafts.size} 门课") }
+                Button(
+                    onClick = {
+                        coursesImported = true
+                        onImportCourses(drafts)
+                    },
+                    enabled = !coursesImported,
+                ) { Text(if (coursesImported) "已导入" else "导入这 ${drafts.size} 门课") }
                 Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = {
-                    resetResults()
-                    status = "已清空识别结果"
-                }) { Text("清空") }
+                OutlinedButton(
+                    onClick = {
+                        resetResults()
+                        status = "已清空识别结果"
+                        statusIsError = false
+                    },
+                    enabled = !coursesImported,
+                ) { Text("清空") }
             }
         }
 
@@ -322,19 +419,3 @@ fun ImportScreen(
         }
     }
 }
-
-private fun ParsedCourse.toCourse(): Course = Course(
-    id = UUID.randomUUID().toString(),
-    name = name,
-    location = location,
-    teacher = teacher,
-    dayOfWeek = dayOfWeek,
-    startPeriod = period,
-    endPeriod = endPeriod,
-    startWeek = startWeek,
-    endWeek = endWeek,
-    parity = parity,
-    reminderMinutes = -1,
-    colorIndex = (dayOfWeek + period).mod(8),
-    weekSpec = weekSpec,
-)

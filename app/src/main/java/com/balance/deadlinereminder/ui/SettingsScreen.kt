@@ -1,6 +1,8 @@
 // 设置草稿、教学周校准与本地备份管理。
 package com.balance.deadlinereminder.ui
 
+import com.balance.deadlinereminder.weather.WeatherSettings
+
 import android.app.AlarmManager
 import android.content.Intent
 import android.net.Uri
@@ -47,7 +49,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import com.balance.deadlinereminder.data.AppSettings
+import com.balance.deadlinereminder.data.BuiltInHolidays
 import com.balance.deadlinereminder.data.Course
+import com.balance.deadlinereminder.data.DayKind
+import com.balance.deadlinereminder.data.DayOverride
 import com.balance.deadlinereminder.data.PeriodTime
 import com.balance.deadlinereminder.data.ThemeMode
 import com.balance.deadlinereminder.data.humanDuration
@@ -85,13 +90,15 @@ fun SettingsScreen(
     var wheelSetting by remember { mutableStateOf<WheelSetting?>(null) } // 当前打开的数字滚轮
     var clockSetting by remember { mutableStateOf<ClockSetting?>(null) } // 当前打开的时钟双滚轮
     var editingPeriod by remember { mutableStateOf<Pair<Int, Boolean>?>(null) } // 节次索引与是否编辑开始时间
+    var holidayRows by remember { mutableStateOf<List<HolidayRow>?>(null) } // 节假日导入核对列表
+    var holidayMessage by remember { mutableStateOf("") } // 节假日导入结果提示
     val notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val exactAlarmOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: false
     } else true
 
-    BackHandler(enabled = active && secondaryPage.isNotBlank()) { secondaryPage = "" }
-    fun closeSecondaryPage() { secondaryPage = "" }
+    BackHandler(enabled = active && secondaryPage.isNotBlank()) { secondaryPage = if (secondaryPage == "图片导入") "课表" else "" }
+    fun closeSecondaryPage() { secondaryPage = if (secondaryPage == "图片导入") "课表" else "" }
 
     androidx.compose.runtime.LaunchedEffect(secondaryPage) {
         onSecondaryPageChange(secondaryPage.isNotBlank())
@@ -99,7 +106,7 @@ fun SettingsScreen(
 
     if (secondaryPage == "图片导入") {
         Column(Modifier.fillMaxSize().swipeRightToBack(onBack = ::closeSecondaryPage).padding(12.dp)) {
-            TextButton(onClick = ::closeSecondaryPage) { Text("返回设置") }
+            TextButton(onClick = ::closeSecondaryPage) { Text("返回课表") }
             ImportScreen(
                 settings = settings,
                 onImportCourses = { imported ->
@@ -117,7 +124,55 @@ fun SettingsScreen(
     if (secondaryPage == "课表") {
         Column(Modifier.fillMaxSize().swipeRightToBack(onBack = ::closeSecondaryPage).padding(12.dp)) {
             TextButton(onClick = ::closeSecondaryPage) { Text("返回设置") }
+            TextButton(onClick = { secondaryPage = "图片导入" }) { Text("图片导入") }
+            TextButton(onClick = {
+                // 按学期区间取内置 2026 年国务院安排，核对后一次性写入 overrides
+                val rows = BuiltInHolidays.entriesForTerm(WeekCalc.termMonday(settings), settings.totalWeeks)
+                    .map { entry ->
+                        val date = LocalDate.parse(entry.date)
+                        HolidayRow(
+                            date = date,
+                            title = entry.note,
+                            selected = true,
+                            kind = entry.kind,
+                            swapToDayOfWeek = entry.swapToDayOfWeek,
+                            swapToWeek = if (entry.kind == DayKind.SWAP) -1 else WeekCalc.teachingWeek(settings, date),
+                        )
+                    }
+                if (rows.isEmpty()) {
+                    holidayMessage = "该学期区间没有内置节假日"
+                    holidayRows = null
+                } else {
+                    holidayMessage = ""
+                    holidayRows = rows
+                }
+            }) { Text("节假日导入（2026 安排）") }
+            if (holidayMessage.isNotBlank()) Text(holidayMessage, fontSize = 11.sp)
             timetable()
+        }
+        holidayRows?.takeIf { active }?.let { rows ->
+            HolidayImportDialog(
+                rows = rows,
+                onChangeRows = { holidayRows = it },
+                onDismiss = { holidayRows = null },
+                onApply = { chosen ->
+                    val next = settings.overrides
+                        .filterNot { o -> chosen.any { it.date.toString() == o.date } }
+                        .toMutableList()
+                    chosen.forEach { row ->
+                        next += DayOverride(
+                            date = row.date.toString(),
+                            kind = row.kind,
+                            swapToDayOfWeek = row.swapToDayOfWeek,
+                            note = row.title,
+                            swapToWeek = row.swapToWeek,
+                        )
+                    }
+                    onChange(settings.copy(overrides = next.sortedBy { it.date }))
+                    holidayMessage = "已导入 ${chosen.size} 天"
+                    holidayRows = null
+                },
+            )
         }
         return
     }
@@ -136,7 +191,7 @@ fun SettingsScreen(
                 "学期与作息",
                 "任务",
                 "外观",
-                "图片导入",
+                "天气",
                 "数据备份",
                 "提醒权限",
             ).forEach { title ->
@@ -164,6 +219,8 @@ fun SettingsScreen(
             }) { Text("全部撤销") }
             }
         }
+
+        if (secondaryPage == "天气") WeatherSettings()
 
         if (secondaryPage == "外观") {
             FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
@@ -315,23 +372,14 @@ fun SettingsScreen(
             checked = scheduleDraft.sessionReminderEnabled,
             onCheckedChange = { scheduleDraft = scheduleDraft.copy(sessionReminderEnabled = it) },
         )
-        WheelSettingRow("DDL 提前预警", "${scheduleDraft.ddlWarnHours} 小时") {
-            wheelSetting = WheelSetting("DDL 提前预警", (scheduleDraft.ddlUrgentHours..168).toList(), scheduleDraft.ddlWarnHours, "小时") {
-                scheduleDraft = scheduleDraft.copy(ddlWarnHours = it)
-            }
-        }
-        WheelSettingRow("DDL 紧急提醒", "${scheduleDraft.ddlUrgentHours} 小时") {
-            wheelSetting = WheelSetting("DDL 紧急提醒", (1..scheduleDraft.ddlWarnHours.coerceAtLeast(1)).toList(), scheduleDraft.ddlUrgentHours, "小时") {
-                scheduleDraft = scheduleDraft.copy(ddlUrgentHours = it)
-            }
-        }
+
         ToggleRow(
             label = "每天早上播报",
             checked = scheduleDraft.digestEnabled,
             onCheckedChange = { scheduleDraft = scheduleDraft.copy(digestEnabled = it) },
         )
         WheelSettingRow("播报时间", clockText(scheduleDraft.digestMinute)) {
-            clockSetting = ClockSetting("播报时间", scheduleDraft.digestMinute, 0, 1435) {
+            clockSetting = ClockSetting("播报时间", scheduleDraft.digestMinute, 0, 1439) {
                 scheduleDraft = scheduleDraft.copy(digestMinute = it)
             }
         }
@@ -386,8 +434,6 @@ fun SettingsScreen(
                     breakMinutes = scheduleDraft.breakMinutes,
                     minSlotMinutes = scheduleDraft.minSlotMinutes,
                     sessionReminderEnabled = scheduleDraft.sessionReminderEnabled,
-                    ddlWarnHours = scheduleDraft.ddlWarnHours,
-                    ddlUrgentHours = scheduleDraft.ddlUrgentHours,
                     digestEnabled = scheduleDraft.digestEnabled,
                     digestMinute = scheduleDraft.digestMinute,
                 )
@@ -632,33 +678,12 @@ private fun minuteSetting(title: String, selected: Int, first: Int, last: Int, s
 
 @Composable
 private fun ClockWheelDialog(setting: ClockSetting, onDismiss: () -> Unit) {
-    val validMinutes = remember(setting) {
-        (setting.first..setting.last).filter { it % 5 == 0 || it == 1440 }
-    } // 仅展示边界内的五分钟刻度，午夜结束值额外保留 24:00
-    val initial = setting.selected.takeIf { it in validMinutes }
-        ?: validMinutes.minByOrNull { kotlin.math.abs(it - setting.selected) }
-        ?: setting.first
-    var hour by remember(setting) { mutableIntStateOf(initial / 60) }
-    var minute by remember(setting) { mutableIntStateOf(initial % 60) }
-    val hours = remember(validMinutes) { validMinutes.map { it / 60 }.distinct() }
-    val minutes = validMinutes.filter { it / 60 == hour }.map { it % 60 }.distinct()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(setting.title) },
-        text = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                NumberWheel(hours, hour, "时", Modifier.weight(1f)) { selectedHour ->
-                    val available = validMinutes.filter { it / 60 == selectedHour }.map { it % 60 }
-                    hour = selectedHour
-                    minute = available.minByOrNull { kotlin.math.abs(it - minute) } ?: 0
-                }
-                NumberWheel(minutes, minute, "分", Modifier.weight(1f)) { minute = it }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { setting.onSelect(hour * 60 + minute); onDismiss() }) { Text("确定") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    ClockTimeDialog(
+        title = setting.title,
+        initial = setting.selected,
+        range = setting.first..setting.last,
+        onDismiss = onDismiss,
+        onConfirm = { setting.onSelect(it); onDismiss() },
     )
 }
 

@@ -36,7 +36,7 @@ import com.balance.deadlinereminder.data.Store
 import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.data.ThemeMode
 import com.balance.deadlinereminder.data.taskDayAt
-import com.balance.deadlinereminder.domain.PlanEngine
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.balance.deadlinereminder.domain.WeekCalc
 import com.balance.deadlinereminder.remind.Notifier
 import com.balance.deadlinereminder.remind.ReminderScheduler
@@ -65,7 +65,8 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
     var settingsSecondaryPage by remember { mutableStateOf(false) } // 二级设置页自行处理右滑返回
     var today by remember { mutableStateOf(LocalDate.now()) } // 跨日后触发今日课程与周数重算
     var taskDay by remember { mutableStateOf(taskDayAt(LocalDateTime.now())) } // 每日任务固定在凌晨 4 点换日
-    var planRefresh by remember { mutableIntStateOf(0) }     // 隔几分钟重排一次，时间推移不会让"预计做完"变旧
+    var taskEditorId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openTask: (Task) -> Unit = { taskEditorId = it.id }
 
     fun persist(newCourses: List<Course> = courses, newSettings: AppSettings = settings) {
         if (newCourses == courses && newSettings == settings) return
@@ -82,11 +83,6 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
         ReminderScheduler.reschedule(context)
     }
 
-    // 排程引擎是纯函数：课表 / 设置 / 任务一变就重算，算出来的就是"什么时候做什么"
-    val plan = remember(courses, settings, tasks, today, planRefresh) {
-        PlanEngine.build(settings, courses, tasks, LocalDateTime.now())
-    }
-
     LaunchedEffect(Unit) {
         Notifier.ensureChannels(context)
         ReminderScheduler.reschedule(context)
@@ -95,7 +91,6 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             // 后台取消循环，恢复立即刷新；不注册解锁广播、不写课表文件。
-            var ticks = 0
             while (true) {
                 val now = LocalDateTime.now()
                 val date = now.toLocalDate() // 课程日期仍按自然日切换
@@ -108,8 +103,6 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                     store.refreshDailyTasks(now)
                     ReminderScheduler.reschedule(context)
                 }
-                ticks++
-                if (ticks % 10 == 0) planRefresh++ // 约每 5 分钟重排，已过去的时段自动消失
                 delay(30_000)
             }
         }
@@ -127,7 +120,7 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                         openPage(0)
                     },
                     icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
-                    label = { Text("任务") },
+                    label = { Text("今日") },
                 )
                 NavigationBarItem(
                     selected = tab == 1,
@@ -155,20 +148,23 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
             when (page) {
                 0 -> Column(modifier = Modifier.fillMaxSize()) {
                     TaskScreen(
+                        today = today,
                         tasks = tasks,
                         courses = courses,
                         settings = settings,
-                        plan = plan,
-                        onSave = { task -> persistTasks { store.upsertTask(task) } },
-                        onDelete = { taskId -> persistTasks { store.deleteTask(taskId) } },
-                        onDone = { taskId, done -> persistTasks { store.setTaskDone(taskId, done) } },
-                        onAddCourse = { newSlot = 1 to 1 },
+                        onCreate = { taskEditorId = "" },
+                        onEdit = openTask,
+                        onDone = { id, done -> persistTasks { store.setTaskDone(id, done) } },
                     )
                 }
 
                 1 -> CalendarScreen(
                     settings = settings,
                     courses = courses,
+                    today = today,
+                    tasks = tasks,
+                    onTaskEdit = openTask,
+                    onTaskDone = { id, done -> persistTasks { store.setTaskDone(id, done) } },
                     active = tab == 1,
                     onChange = { persist(newSettings = it) },
                 )
@@ -205,6 +201,25 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                     onTestNotification = { Notifier.testNotification(context) },
                 )
             }
+        }
+    }
+
+    taskEditorId?.let { id ->
+        val task = tasks.firstOrNull { it.id == id }
+        if (id.isEmpty() || task != null) {
+            TaskEditDialog(
+                task = task,
+                settings = settings,
+                onDismiss = { taskEditorId = null },
+                onSave = { updated ->
+                    persistTasks { store.upsertTask(updated) }
+                    taskEditorId = null
+                },
+                onDelete = { deleted ->
+                    persistTasks { store.deleteTask(deleted.id) }
+                    taskEditorId = null
+                },
+            )
         }
     }
 

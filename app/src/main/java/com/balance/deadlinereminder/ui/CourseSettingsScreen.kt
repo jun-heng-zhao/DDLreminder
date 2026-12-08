@@ -71,18 +71,11 @@ fun CourseSettingsScreen(
 
 @Composable
 private fun CourseSettingsCard(course: Course, settings: AppSettings, onEdit: (Course) -> Unit) {
-    val color = when (course.importance) {
-        2 -> Color(0xFFFF0000)
-        1 -> Color(0xFFFFC107)
-        else -> Color(0xFF00B000)
-    }
     val time = (course.startPeriod..course.endPeriod).mapNotNull { period ->
         settings.periods.getOrNull(period - 1)?.let { "${it.startLabel}-${it.endLabel}" }
     }.joinToString("  ")
     Card(Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { onEdit(course) }) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.width(6.dp).height(42.dp).background(color))
-            Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(course.name, fontWeight = FontWeight.Bold)
                 Text("$time · 第 ${course.startPeriod}-${course.endPeriod} 节", fontSize = 12.sp)
@@ -92,7 +85,7 @@ private fun CourseSettingsCard(course: Course, settings: AppSettings, onEdit: (C
                 )
                 if (course.location.isNotBlank()) Text(course.location, fontSize = 11.sp)
             }
-            Text("修改", color = color, fontSize = 12.sp)
+            Text("修改", fontSize = 12.sp)
         }
     }
 }
