@@ -1,6 +1,6 @@
 package com.balance.deadlinereminder
 
-import com.balance.deadlinereminder.weather.PRESET_CITIES
+import com.balance.deadlinereminder.weather.PRESET_PROVINCES
 import com.balance.deadlinereminder.weather.isCacheFresh
 import com.balance.deadlinereminder.weather.parseForecast
 import com.balance.deadlinereminder.weather.weatherText
@@ -82,13 +82,26 @@ class WeatherTest {
     }
 
     @Test
-    fun `preset cities are unique and coordinates are plausible`() {
-        assertTrue(PRESET_CITIES.map { it.name }.distinct().size == PRESET_CITIES.size)
-        PRESET_CITIES.forEach { city ->
-            assertTrue(city.name.isNotBlank())
-            assertTrue(city.latitude in -90.0..90.0)
-            assertTrue(city.longitude in -180.0..180.0)
+    fun `preset provinces and cities are well formed`() {
+        assertTrue(PRESET_PROVINCES.map { it.name }.distinct().size == PRESET_PROVINCES.size)
+        PRESET_PROVINCES.forEach { province ->
+            assertTrue(province.cities.isNotEmpty())
+            assertTrue(province.cities.map { it.name }.distinct().size == province.cities.size)
+            province.cities.forEach { city ->
+                assertTrue(city.name.isNotBlank())
+                assertTrue(city.latitude in -90.0..90.0)
+                assertTrue(city.longitude in -180.0..180.0)
+            }
         }
+    }
+
+    @Test
+    fun `fujian and guangdong cover the users main cities`() {
+        val fujian = PRESET_PROVINCES.first { it.name == "福建" }
+        assertTrue(fujian.cities.any { it.name == "泉州" })
+        assertTrue(fujian.cities.any { it.name == "厦门" })
+        val guangdong = PRESET_PROVINCES.first { it.name == "广东" }
+        assertTrue(guangdong.cities.any { it.name == "深圳" })
     }
 
     @Test

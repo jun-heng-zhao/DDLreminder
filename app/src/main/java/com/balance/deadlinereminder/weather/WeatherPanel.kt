@@ -1,4 +1,4 @@
-// 天气 UI：日历页一行紧凑预报 + 设置页的启用开关与内置城市点选；未启用时不渲染、不联网。
+// 天气 UI：日历页一行紧凑预报 + 设置页的启用开关与省市两级点选；未启用时不渲染、不联网。
 package com.balance.deadlinereminder.weather
 
 import android.content.Context
@@ -24,6 +24,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,12 +101,13 @@ internal fun CalendarWeather(date: LocalDate, modifier: Modifier = Modifier) {
     }
 }
 
-/** 设置页的天气卡片：显式启用 + 从内置城市列表点选；配置独立于 AppSettings，不进 planner.txt。 */
+/** 设置页的天气卡片：显式启用 + 先选省再选市；配置独立于 AppSettings，不进 planner.txt。 */
 @Composable
 internal fun WeatherSettings(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     WeatherStore.ensureInit(context)
     val prefs by WeatherStore.prefs.collectAsState()
+    var province by rememberSaveable { mutableStateOf<String?>(null) } // 已展开的省，跨旋转保留
     Card(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -128,12 +130,23 @@ internal fun WeatherSettings(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 FlowRow(Modifier.fillMaxWidth()) {
-                    PRESET_CITIES.forEach { city ->
+                    PRESET_PROVINCES.forEach { p ->
                         FilterChip(
-                            selected = prefs.cityLabel == city.name,
-                            onClick = { WeatherStore.setCity(context, city) },
-                            label = { Text(city.name) },
+                            selected = province == p.name,
+                            onClick = { province = p.name }, // 展开该省的城市行
+                            label = { Text(p.name) },
                         )
+                    }
+                }
+                PRESET_PROVINCES.firstOrNull { it.name == province }?.let { p ->
+                    FlowRow(Modifier.fillMaxWidth()) {
+                        p.cities.forEach { city ->
+                            FilterChip(
+                                selected = prefs.cityLabel == city.name,
+                                onClick = { WeatherStore.setCity(context, city) },
+                                label = { Text(city.name) },
+                            )
+                        }
                     }
                 }
             }
