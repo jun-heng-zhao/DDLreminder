@@ -245,7 +245,7 @@ fun SettingsScreen(
         OutlinedTextField(
             value = termStartText,
             onValueChange = { termStartText = it },
-            label = { Text("第一周的周一（yyyy-MM-dd）") },
+            label = { Text("第一周的周一（YYYY-MM-DD）") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )

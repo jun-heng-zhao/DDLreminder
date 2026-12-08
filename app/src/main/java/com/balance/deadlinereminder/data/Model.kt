@@ -84,7 +84,7 @@ data class DayOverride(
 )
 
 data class AppSettings(
-    val termStartDate: String = "",          // ISO yyyy-MM-dd，第一周的周一
+    val termStartDate: String = "",          // ISO 日期（YYYY-MM-DD），第一周的周一
     val totalWeeks: Int = 20,
     val defaultReminderMinutes: Int = 20,
     val strongReminder: Boolean = false,     // true=响铃震动，自带铃声放 20 秒

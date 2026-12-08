@@ -148,7 +148,10 @@ fun CalendarScreen(
                     val date = month.atDay(dayNumber)
                     val shape = RoundedCornerShape(8.dp)
                     val selected = date == selectedDate
-                    val hasEvents = monthCourses[date].orEmpty().isNotEmpty() || datedTasks[date].orEmpty().isNotEmpty()
+                    // 课程、待办、节假日/调休任一存在就打一个点，导入的放假在月格上一眼可见
+                    val hasEvents = monthCourses[date].orEmpty().isNotEmpty() ||
+                        datedTasks[date].orEmpty().isNotEmpty() ||
+                        WeekCalc.overrideOf(settings, date) != null
                     Column(
                         Modifier.weight(1f).padding(1.dp).heightIn(min = 44.dp)
                             .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface, shape)
