@@ -27,14 +27,16 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import com.balance.deadlinereminder.data.Store
 import androidx.compose.material3.Text
@@ -98,6 +100,8 @@ fun SettingsScreen(
     var editingPeriod by remember { mutableStateOf<Pair<Int, Boolean>?>(null) } // 节次索引与是否编辑开始时间
     var holidayRows by remember { mutableStateOf<List<HolidayRow>?>(null) } // 节假日导入核对列表
     var holidayMessage by remember { mutableStateOf("") } // 节假日导入结果提示
+    var confirmRestore by remember { mutableStateOf(false) }
+    var dataIsError by remember { mutableStateOf(false) }
     val notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
     val exactAlarmOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: false
@@ -255,244 +259,332 @@ fun SettingsScreen(
         if (secondaryPage == "天气") WeatherSettings()
 
         if (secondaryPage == "外观") {
-            FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                listOf(
-                    ThemeMode.SYSTEM to "跟随系统",
-                    ThemeMode.LIGHT to "浅色",
-                    ThemeMode.DARK to "深色",
-                ).forEach { (mode, label) ->
-                    FilterChip(
-                        selected = settings.themeMode == mode,
-                        onClick = { onChange(settings.copy(themeMode = mode)) },
-                        label = { Text(label) },
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
+            val modes = listOf(
+                Triple(ThemeMode.SYSTEM, "跟随系统", "自动匹配系统浅色或深色模式"),
+                Triple(ThemeMode.LIGHT, "浅色", "始终使用浅色界面"),
+                Triple(ThemeMode.DARK, "深色", "始终使用深色界面"),
+            )
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    modes.forEachIndexed { idx, (mode, label, desc) ->
+                        if (idx > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { onChange(settings.copy(themeMode = mode)) }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = settings.themeMode == mode,
+                                onClick = { onChange(settings.copy(themeMode = mode)) },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(label, style = MaterialTheme.typography.bodyLarge)
+                                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
                 }
             }
         }
 
         if (secondaryPage == "学期与作息") {
-        Text("学期与作息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-        OutlinedTextField(
-            value = termStartText,
-            onValueChange = { termStartText = it },
-            label = { Text("第一周的周一（YYYY-MM-DD）") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row {
-            TextButton(onClick = {
-                termStartText = WeekCalc.mondayOf(LocalDate.now()).toString()
-            }) { Text("设为本周一") }
-            TextButton(onClick = {
-                termStartText = WeekCalc.mondayOf(LocalDate.now()).plusWeeks(1).toString()
-            }) { Text("设为下周一") }
-        }
-
-        WheelSettingRow(
-            label = "当前教学周",
-            value = calibrationText.toIntOrNull()?.let { "第 $it 周" } ?: "按开学日计算",
-            onClick = {
-                val total = totalWeeksText.toIntOrNull()?.coerceIn(1, 60) ?: 20
-                wheelSetting = WheelSetting("当前教学周", (1..total).toList(), calibrationText.toIntOrNull() ?: 1, "周") {
-                    calibrationText = it.toString()
-                    calibrationEnabled = true
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = termStartText,
+                        onValueChange = { termStartText = it; dataMessage = ""; dataIsError = false },
+                        label = { Text("第一周的周一（YYYY-MM-DD）") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            termStartText = WeekCalc.mondayOf(LocalDate.now()).toString()
+                        }) { Text("设为本周一") }
+                        TextButton(onClick = {
+                            termStartText = WeekCalc.mondayOf(LocalDate.now()).plusWeeks(1).toString()
+                        }) { Text("设为下周一") }
+                    }
+                    HorizontalDivider()
+                    SettingTapRow(
+                        label = "当前教学周",
+                        value = calibrationText.toIntOrNull()?.let { "第 $it 周" } ?: "按开学日计算",
+                        onClick = {
+                            val total = totalWeeksText.toIntOrNull()?.coerceIn(1, 60) ?: 20
+                            wheelSetting = WheelSetting("当前教学周", (1..total).toList(), calibrationText.toIntOrNull() ?: 1, "周") {
+                                calibrationText = it.toString()
+                                calibrationEnabled = true
+                            }
+                        },
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = {
+                            calibrationText = WeekCalc.teachingWeek(settings, LocalDate.now()).coerceAtLeast(1).toString()
+                            calibrationEnabled = true
+                        }) { Text("校准为本周") }
+                        TextButton(onClick = {
+                            calibrationText = ""
+                            calibrationEnabled = false
+                        }) { Text("恢复按开学日") }
+                    }
+                    HorizontalDivider()
+                    SettingTapRow("总周数", "${totalWeeksText.toIntOrNull() ?: 20} 周") {
+                        wheelSetting = WheelSetting("总周数", (1..60).toList(), totalWeeksText.toIntOrNull() ?: 20, "周") {
+                            totalWeeksText = it.toString()
+                        }
+                    }
+                    HorizontalDivider()
+                    SettingTapRow("默认提前提醒", "${reminderText.toIntOrNull() ?: 20} 分钟") {
+                        wheelSetting = WheelSetting("默认提前提醒", (0..1440 step 5).toList(), reminderText.toIntOrNull() ?: 20, "分钟") {
+                            reminderText = it.toString()
+                        }
+                    }
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("上课强提醒", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "响铃 20 秒并震动，避免错过上课",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = strongReminderDraft, onCheckedChange = { strongReminderDraft = it })
+                    }
                 }
-            },
-        )
-        Row {
-            TextButton(onClick = {
-                calibrationText = WeekCalc.teachingWeek(settings, LocalDate.now()).coerceAtLeast(1).toString()
-                calibrationEnabled = true
-            }) { Text("校准为本周") }
-            TextButton(onClick = {
-                calibrationText = ""
-                calibrationEnabled = false
-            }) { Text("恢复按开学日") }
-        }
-        WheelSettingRow("总周数", "${totalWeeksText.toIntOrNull() ?: 20} 周") {
-            wheelSetting = WheelSetting("总周数", (1..60).toList(), totalWeeksText.toIntOrNull() ?: 20, "周") {
-                totalWeeksText = it.toString()
             }
-        }
-        WheelSettingRow("默认提前提醒", "${reminderText.toIntOrNull() ?: 20} 分钟") {
-            wheelSetting = WheelSetting("默认提前提醒", (0..1440 step 5).toList(), reminderText.toIntOrNull() ?: 20, "分钟") {
-                reminderText = it.toString()
-            }
-        }
 
-        Row(
-            Modifier.fillMaxWidth().padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("响铃提醒", fontSize = 14.sp)
-            }
-            Switch(
-                checked = strongReminderDraft,
-                onCheckedChange = { strongReminderDraft = it },
-            )
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        Text("上课节次时间", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        periodsDraft.forEachIndexed { index, period ->
-            PeriodRow(
-                index = index,
-                start = period.first,
-                end = period.second,
-                onEditStart = { editingPeriod = index to true },
-                onEditEnd = { editingPeriod = index to false },
-            )
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        }
-        if (secondaryPage == "任务") {
-        ToggleRow(
-            label = "每天早上播报",
-            checked = scheduleDraft.digestEnabled,
-            onCheckedChange = { scheduleDraft = scheduleDraft.copy(digestEnabled = it) },
-        )
-        WheelSettingRow("播报时间", clockText(scheduleDraft.digestMinute)) {
-            clockSetting = ClockSetting("播报时间", scheduleDraft.digestMinute, 0, 1439) {
-                scheduleDraft = scheduleDraft.copy(digestMinute = it)
-            }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        }
-        if (secondaryPage == "学期与作息" || secondaryPage == "任务") {
-        Row(Modifier.padding(top = 8.dp)) {
-            OutlinedButton(onClick = {
-                val academicChanged = termStartText != settings.termStartDate ||
-                    totalWeeksText != settings.totalWeeks.toString() ||
-                    reminderText != settings.defaultReminderMinutes.toString() ||
-                    calibrationText != initialCalibrationText || calibrationEnabled != (settings.manualWeek > 0) ||
-                    periodsDraft != settings.periods.map { it.startLabel to it.endLabel }
-                val error = if (academicChanged) validateSettingsDraft(
-                    termStartText, totalWeeksText, reminderText, calibrationText, calibrationEnabled, periodsDraft,
-                ) else null // 未配置学期也允许单独保存任务排程，不强迫先填课表
-                if (error != null) {
-                    dataMessage = error
-                    return@OutlinedButton
-                }
-                val totalWeeks = totalWeeksText.trim().toInt() // 已通过集中校验
-                val calibrationChanged = calibrationEnabled &&
-                    (settings.manualWeek <= 0 || calibrationText.trim() != initialCalibrationText)
-                val manualWeek = when {
-                    !calibrationEnabled -> 0
-                    calibrationChanged -> calibrationText.trim().toInt()
-                    else -> settings.manualWeek
-                } // 未修改校准时连同历史锚点一并保留，避免跨周倒退
-                val next = settings.copy(
-                    termStartDate = termStartText.trim(),
-                    totalWeeks = totalWeeks,
-                    defaultReminderMinutes = reminderText.trim().toInt(),
-                    strongReminder = strongReminderDraft,
-                    periods = if (academicChanged) periodsDraft.map {
-                        PeriodTime(requireNotNull(parseStrictMinute(it.first)), requireNotNull(parseStrictMinute(it.second)))
-                    } else settings.periods,
-                    manualWeek = manualWeek,
-                    manualWeekMonday = when {
-                        manualWeek == 0 -> ""
-                        calibrationChanged -> WeekCalc.mondayOf(LocalDate.now()).toString()
-                        else -> settings.manualWeekMonday
-                    },
-                    digestEnabled = scheduleDraft.digestEnabled,
-                    digestMinute = scheduleDraft.digestMinute,
-                )
-                onChange(next)
-                dataMessage = ""
-                Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
-            }) { Text("保存设置") }
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = {
-                termStartText = settings.termStartDate
-                totalWeeksText = settings.totalWeeks.toString()
-                reminderText = settings.defaultReminderMinutes.toString()
-                calibrationText = initialCalibrationText
-                calibrationEnabled = settings.manualWeek > 0
-                strongReminderDraft = settings.strongReminder
-                periodsDraft = settings.periods.map { it.startLabel to it.endLabel }
-                scheduleDraft = settings
-                dataMessage = "已取消本次修改"
-            }) { Text("取消") }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        }
-        if (secondaryPage == "数据备份") {
-        Text("全部本地数据", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        FlowRow(Modifier.padding(top = 4.dp)) {
-            OutlinedButton(onClick = {
-                val path = Store.get(context).exportToExternal()
-                dataMessage = path?.let { "已导出到：$it" } ?: "导出失败（外部存储不可用）"
-            }) { Text("导出备份") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = {
-                if (Store.get(context).importFromExternal()) {
-                    onRestore?.invoke()
-                    dataMessage = if (onRestore != null) "已从备份恢复，课程、设置和任务已同步"
-                    else "备份已恢复，请重新打开应用刷新课程、设置和任务"
-                    Toast.makeText(context, "备份已恢复", Toast.LENGTH_SHORT).show()
-                } else dataMessage = "外部目录里没有备份文件"
-            }) { Text("从备份恢复") }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-        }
-        if (secondaryPage == "提醒权限") {
-        Text("提醒权限", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            "通知权限：" + if (notificationsOn) "已开启" else "未开启（收不到提醒）",
-            fontSize = 13.sp,
-        )
-        Text(
-            "精确闹钟：" + if (exactAlarmOn) "已允许" else "未允许（提醒可能晚几分钟）",
-            fontSize = 13.sp,
-        )
-        FlowRow(Modifier.padding(top = 4.dp)) {
-            OutlinedButton(onClick = {
-                context.startActivity(
-                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                )
-            }) { Text("通知设置") }
-            Spacer(Modifier.width(8.dp))
-            OutlinedButton(onClick = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                                .setData(Uri.fromParts("package", context.packageName, null))
+            Spacer(Modifier.padding(top = 12.dp))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("上课节次时间", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "点击起止时刻可调整各节作息",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                    periodsDraft.forEachIndexed { index, period ->
+                        if (index > 0) HorizontalDivider()
+                        PeriodRow(
+                            index = index,
+                            start = period.first,
+                            end = period.second,
+                            onEditStart = { editingPeriod = index to true },
+                            onEditEnd = { editingPeriod = index to false },
                         )
                     }
-                } else {
+                }
+            }
+        }
+
+        if (secondaryPage == "任务") {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("每天早上播报", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "汇总今天要上的课与到点待办",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = scheduleDraft.digestEnabled,
+                            onCheckedChange = { scheduleDraft = scheduleDraft.copy(digestEnabled = it) },
+                        )
+                    }
+                    HorizontalDivider()
+                    SettingTapRow("播报时间", clockText(scheduleDraft.digestMinute)) {
+                        clockSetting = ClockSetting("播报时间", scheduleDraft.digestMinute, 0, 1439) {
+                            scheduleDraft = scheduleDraft.copy(digestMinute = it)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (secondaryPage == "学期与作息" || secondaryPage == "任务") {
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    val academicChanged = termStartText != settings.termStartDate ||
+                        totalWeeksText != settings.totalWeeks.toString() ||
+                        reminderText != settings.defaultReminderMinutes.toString() ||
+                        calibrationText != initialCalibrationText || calibrationEnabled != (settings.manualWeek > 0) ||
+                        periodsDraft != settings.periods.map { it.startLabel to it.endLabel }
+                    val error = if (academicChanged) validateSettingsDraft(
+                        termStartText, totalWeeksText, reminderText, calibrationText, calibrationEnabled, periodsDraft,
+                    ) else null // 未配置学期也允许单独保存任务设置
+                    if (error != null) {
+                        dataMessage = error
+                        dataIsError = true
+                        return@Button
+                    }
+                    val totalWeeks = totalWeeksText.trim().toInt()
+                    val calibrationChanged = calibrationEnabled &&
+                        (settings.manualWeek <= 0 || calibrationText.trim() != initialCalibrationText)
+                    val manualWeek = when {
+                        !calibrationEnabled -> 0
+                        calibrationChanged -> calibrationText.trim().toInt()
+                        else -> settings.manualWeek
+                    }
+                    val next = settings.copy(
+                        termStartDate = termStartText.trim(),
+                        totalWeeks = totalWeeks,
+                        defaultReminderMinutes = reminderText.trim().toInt(),
+                        strongReminder = strongReminderDraft,
+                        periods = if (academicChanged) periodsDraft.map {
+                            PeriodTime(requireNotNull(parseStrictMinute(it.first)), requireNotNull(parseStrictMinute(it.second)))
+                        } else settings.periods,
+                        manualWeek = manualWeek,
+                        manualWeekMonday = when {
+                            manualWeek == 0 -> ""
+                            calibrationChanged -> WeekCalc.mondayOf(LocalDate.now()).toString()
+                            else -> settings.manualWeekMonday
+                        },
+                        digestEnabled = scheduleDraft.digestEnabled,
+                        digestMinute = scheduleDraft.digestMinute,
+                    )
+                    onChange(next)
+                    dataMessage = ""
+                    dataIsError = false
+                    Toast.makeText(context, "设置已保存", Toast.LENGTH_SHORT).show()
+                }) { Text("保存设置") }
+                OutlinedButton(onClick = {
+                    termStartText = settings.termStartDate
+                    totalWeeksText = settings.totalWeeks.toString()
+                    reminderText = settings.defaultReminderMinutes.toString()
+                    calibrationText = initialCalibrationText
+                    calibrationEnabled = settings.manualWeek > 0
+                    strongReminderDraft = settings.strongReminder
+                    periodsDraft = settings.periods.map { it.startLabel to it.endLabel }
+                    scheduleDraft = settings
+                    dataMessage = "已取消本次修改"
+                    dataIsError = false
+                }) { Text("取消") }
+            }
+        }
+
+        if (secondaryPage == "数据备份") {
+            val backupPath = remember(dataMessage) { Store.get(context).externalBackupPath() }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("本地备份（planner.txt）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "包含全部课程、作息、设置与待办任务。换包或重装前导出到外部目录，重装后可一键恢复。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider()
+                    Text(
+                        if (backupPath != null) "已有备份：$backupPath" else "外部目录暂无备份文件",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            val path = Store.get(context).exportToExternal()
+                            dataIsError = path == null
+                            dataMessage = path?.let { "已导出到：$it" } ?: "导出失败（外部存储不可用）"
+                        }) { Text("导出备份") }
+                        OutlinedButton(
+                            onClick = { confirmRestore = true },
+                            enabled = backupPath != null,
+                        ) { Text("从备份恢复") }
+                    }
+                }
+            }
+        }
+
+        if (secondaryPage == "提醒权限") {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingTapRow(
+                        label = "通知权限",
+                        value = if (notificationsOn) "已开启" else "未开启（去开启）",
+                        onClick = {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                            )
+                        },
+                    )
+                    HorizontalDivider()
+                    SettingTapRow(
+                        label = "精确闹钟",
+                        value = if (exactAlarmOn) "已允许" else "未允许（去开启）",
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                            .setData(Uri.fromParts("package", context.packageName, null))
+                                    )
+                                }
+                            } else {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                        .setData(Uri.fromParts("package", context.packageName, null))
+                                )
+                            }
+                        },
+                    )
+                    HorizontalDivider()
+                    Text(
+                        "小米 / HyperOS 等系统建议在应用设置中开启「自启动」并关闭省电限制，避免后台闹钟被延迟。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onTestNotification) { Text("发一条测试通知") }
+                OutlinedButton(onClick = {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                             .setData(Uri.fromParts("package", context.packageName, null))
                     )
-                }
-            }) { Text("精确闹钟设置") }
-        }
-        TextButton(onClick = onTestNotification) { Text("发一条测试通知") }
-
-        OutlinedButton(onClick = {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                    .setData(Uri.fromParts("package", context.packageName, null))
-            )
-        }) { Text("应用系统设置") }
+                }) { Text("应用系统设置") }
+            }
         }
         if (dataMessage.isNotBlank()) {
-            Text(dataMessage, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                dataMessage,
+                color = if (dataIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 10.dp),
+            )
         }
+    }
+
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("从备份恢复？") },
+            text = { Text("将用外部备份文件覆盖当前课程、设置和待办任务。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRestore = false
+                    if (Store.get(context).importFromExternal()) {
+                        onRestore?.invoke()
+                        dataIsError = false
+                        dataMessage = if (onRestore != null) "已从备份恢复，课程、设置和任务已同步"
+                        else "备份已恢复，请重新打开应用刷新课程、设置和任务"
+                        Toast.makeText(context, "备份已恢复", Toast.LENGTH_SHORT).show()
+                    } else {
+                        dataIsError = true
+                        dataMessage = "外部目录里没有备份文件"
+                    }
+                }) { Text("恢复") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRestore = false }) { Text("取消") }
+            },
+        )
     }
 
     wheelSetting?.let { setting ->
@@ -566,17 +658,39 @@ private fun Modifier.swipeRightToBack(enabled: Boolean = true, onBack: () -> Uni
 @Composable
 private fun PeriodRow(index: Int, start: String, end: String, onEditStart: () -> Unit, onEditEnd: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("第 ${index + 1} 节", Modifier.width(58.dp), fontSize = 12.sp)
-        Card(Modifier.weight(1f).clickable(onClick = onEditStart)) {
-            Text(start, modifier = Modifier.padding(14.dp))
+        Text("第 ${index + 1} 节", Modifier.width(64.dp), style = MaterialTheme.typography.bodyMedium)
+        Surface(
+            tonalElevation = 2.dp,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+            modifier = Modifier.weight(1f).clickable(onClick = onEditStart),
+        ) {
+            Text(start, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
         }
-        Spacer(Modifier.width(6.dp))
-        Card(Modifier.weight(1f).clickable(onClick = onEditEnd)) {
-            Text(end, modifier = Modifier.padding(14.dp))
+        Text("–", modifier = Modifier.padding(horizontal = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(
+            tonalElevation = 2.dp,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+            modifier = Modifier.weight(1f).clickable(onClick = onEditEnd),
+        ) {
+            Text(end, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
         }
+    }
+}
+
+@Composable
+private fun SettingTapRow(label: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -627,31 +741,6 @@ private fun clockText(minute: Int): String {
     return "%02d:%02d".format(m / 60, m % 60)
 }
 
-@Composable
-private fun WheelSettingRow(label: String, value: String, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(top = 6.dp).clickable(onClick = onClick)) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text(value, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-        }
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
 private data class WheelSetting(
     val title: String,
     val values: List<Int>,
@@ -667,9 +756,6 @@ private data class ClockSetting(
     val last: Int,
     val onSelect: (Int) -> Unit,
 )
-
-private fun minuteSetting(title: String, selected: Int, first: Int, last: Int, step: Int, onSelect: (Int) -> Unit) =
-    WheelSetting(title, (first..last step step).toList(), selected, "分钟", onSelect)
 
 @Composable
 private fun ClockWheelDialog(setting: ClockSetting, onDismiss: () -> Unit) {
