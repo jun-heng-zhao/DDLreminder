@@ -80,19 +80,37 @@ object Notifier {
             append(" 上课")
             if (minutes > 0) append("，还有 ").append(minutes).append(" 分钟")
         }
-        post(context, id, if (strong) CHANNEL_CLASS_STRONG else CHANNEL_CLASS, courseName, text, strong, emptyList())
+        val actions = if (strong) {
+            listOf(
+                NotificationCompat.Action(
+                    android.R.drawable.ic_lock_silent_mode, "停止响铃",
+                    stopAlarmIntent(context, id),
+                ),
+            )
+        } else emptyList()
+        post(context, id, if (strong) CHANNEL_CLASS_STRONG else CHANNEL_CLASS, courseName, text, strong, actions)
         // 强提醒直接自己放铃声：MIUI 上渠道声音经常被系统按"通知"处理，靠渠道响不起来
         if (strong) playAlarm(context)
     }
 
-    /** DDL 提醒：到点的待办，可从通知直接完成。 */
+    /** DDL 提醒：到点的待办，可从通知直接停止响铃或标为完成。 */
     fun showDeadline(context: Context, id: Int, taskId: String, title: String, text: String, urgent: Boolean) {
-        val actions = listOf(
-            NotificationCompat.Action(
-                android.R.drawable.checkbox_on_background, "完成",
-                actionIntent(context, TaskActionReceiver.ACTION_TASK_DONE, taskId, id),
-            ),
-        )
+        val actions = buildList {
+            if (urgent) {
+                add(
+                    NotificationCompat.Action(
+                        android.R.drawable.ic_lock_silent_mode, "停止响铃",
+                        stopAlarmIntent(context, id),
+                    )
+                )
+            }
+            add(
+                NotificationCompat.Action(
+                    android.R.drawable.checkbox_on_background, "完成",
+                    actionIntent(context, TaskActionReceiver.ACTION_TASK_DONE, taskId, id),
+                )
+            )
+        }
         post(context, id, CHANNEL_DDL, title, text, urgent, actions)
         if (urgent) playAlarm(context)
     }
@@ -157,7 +175,10 @@ object Notifier {
             .setCategory(if (strong) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setWhen(System.currentTimeMillis())
             .setShowWhen(true)
-        if (strong) builder.setVibrate(longArrayOf(0, 600, 300, 600, 300, 600))
+        if (strong) {
+            builder.setVibrate(longArrayOf(0, 600, 300, 600, 300, 600))
+            builder.setDeleteIntent(stopAlarmIntent(context, id))
+        }
         actions.forEach { builder.addAction(it) }
         runCatching {
             if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
@@ -184,6 +205,18 @@ object Notifier {
         }
         // extras 不参与 PendingIntent 的身份判定，所以 requestCode 必须一条通知一个
         val code = taskId.hashCode() * 31 + actionName.hashCode() + notificationId
+        return PendingIntent.getBroadcast(
+            context, code, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun stopAlarmIntent(context: Context, notificationId: Int): PendingIntent {
+        val intent = Intent(context, TaskActionReceiver::class.java).apply {
+            action = TaskActionReceiver.ACTION_STOP_ALARM
+            putExtra(TaskActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+        }
+        val code = notificationId * 31 + TaskActionReceiver.ACTION_STOP_ALARM.hashCode()
         return PendingIntent.getBroadcast(
             context, code, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
