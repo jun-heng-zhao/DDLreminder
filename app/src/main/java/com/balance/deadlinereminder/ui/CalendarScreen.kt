@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -112,13 +115,16 @@ fun CalendarScreen(
             TextButton(onClick = { moveMonth(-1) }) {
                 Text("◀", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.weight(1f))
             Text(
                 "${month.year} 年 ${month.monthValue} 月",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.weight(1f))
+            if (selectedDate != today) {
+                TextButton(onClick = { selectedDay = today.toString() }) { Text("今天") }
+            }
             TextButton(onClick = { moveMonth(1) }) {
                 Text("▶", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -151,33 +157,81 @@ fun CalendarScreen(
                     val date = month.atDay(dayNumber)
                     val shape = RoundedCornerShape(8.dp)
                     val selected = date == selectedDate
-                    // 课程、待办、节假日/调休任一存在就打一个点，导入的放假在月格上一眼可见
-                    val hasEvents = monthCourses[date].orEmpty().isNotEmpty() ||
-                        datedTasks[date].orEmpty().isNotEmpty() ||
-                        WeekCalc.overrideOf(settings, date) != null
+                    val dayOverride = WeekCalc.overrideOf(settings, date)
+                    val hasClasses = monthCourses[date].orEmpty().isNotEmpty()
+                    val hasTasks = datedTasks[date].orEmpty().isNotEmpty()
                     Column(
-                        Modifier.weight(1f).padding(1.dp).heightIn(min = 44.dp)
+                        Modifier.weight(1f).padding(1.dp).heightIn(min = 48.dp)
                             .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface, shape)
                             .then(if (date == today) Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape) else Modifier)
                             .clickable { selectedDay = date.toString() }.padding(vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text("$dayNumber", style = MaterialTheme.typography.bodyMedium, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
-                        if (hasEvents) Text("•", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "$dayNumber",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (selected || date == today) FontWeight.Bold else FontWeight.Normal,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            when (dayOverride?.kind) {
+                                DayKind.HOLIDAY -> Text(
+                                    "休",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                DayKind.SWAP -> Text(
+                                    "调",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                else -> if (hasClasses) {
+                                    Box(
+                                        Modifier
+                                            .size(4.dp)
+                                            .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
+                                    )
+                                }
+                            }
+                            if (hasTasks) {
+                                Box(
+                                    Modifier
+                                        .size(5.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
         val override = WeekCalc.overrideOf(settings, selectedDate)
+        val selectedWeek = WeekCalc.teachingWeek(settings, selectedDate)
+        val selectedSub = buildList {
+            if (selectedWeek in 1..settings.totalWeeks) add("第 $selectedWeek 周")
+            when (override?.kind) {
+                DayKind.HOLIDAY -> add(override.note.ifBlank { "放假" })
+                DayKind.SWAP -> add(if (override.swapToDayOfWeek in 1..7) "调课（按${dayName(override.swapToDayOfWeek)}）" else "调休待安排")
+                else -> if (termStartDate != null && termEndDate != null &&
+                    (selectedDate.isBefore(termStartDate) || selectedDate.isAfter(termEndDate))) add(vacationLabel(selectedDate))
+            }
+        }.joinToString(" · ")
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日", style = MaterialTheme.typography.titleMedium)
-                when (override?.kind) {
-                    DayKind.HOLIDAY -> Text("放假")
-                    DayKind.SWAP -> Text("调课")
-                    else -> if (termStartDate != null && termEndDate != null &&
-                        (selectedDate.isBefore(termStartDate) || selectedDate.isAfter(termEndDate))) Text(vacationLabel(selectedDate))
+                Text(
+                    "${selectedDate.monthValue} 月 ${selectedDate.dayOfMonth} 日 ${dayName(selectedDate.dayOfWeek.value)}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                if (selectedSub.isNotBlank()) {
+                    Text(
+                        selectedSub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             TextButton(onClick = { editingDate = selectedDate }) { Text("休假与调课") }

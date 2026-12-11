@@ -9,9 +9,11 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,10 +24,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -106,7 +112,8 @@ fun SettingsScreen(
 
     if (secondaryPage == "图片导入") {
         Column(Modifier.fillMaxSize().swipeRightToBack(onBack = ::closeSecondaryPage).padding(12.dp)) {
-            TextButton(onClick = ::closeSecondaryPage) { Text("返回课表") }
+            SettingsHeader(title = "图片导入", showBack = true, onBack = ::closeSecondaryPage)
+            HorizontalDivider(Modifier.padding(bottom = 8.dp))
             ImportScreen(
                 settings = settings,
                 onImportCourses = { imported ->
@@ -123,30 +130,37 @@ fun SettingsScreen(
     }
     if (secondaryPage == "课表") {
         Column(Modifier.fillMaxSize().swipeRightToBack(onBack = ::closeSecondaryPage).padding(12.dp)) {
-            TextButton(onClick = ::closeSecondaryPage) { Text("返回设置") }
-            TextButton(onClick = { secondaryPage = "图片导入" }) { Text("图片导入") }
-            TextButton(onClick = {
-                // 按学期区间取内置 2026 年国务院安排，核对后一次性写入 overrides
-                val rows = BuiltInHolidays.entriesForTerm(WeekCalc.termMonday(settings), settings.totalWeeks)
-                    .map { entry ->
-                        val date = LocalDate.parse(entry.date)
-                        HolidayRow(
-                            date = date,
-                            title = entry.note,
-                            selected = true,
-                            kind = entry.kind,
-                            swapToDayOfWeek = entry.swapToDayOfWeek,
-                            swapToWeek = if (entry.kind == DayKind.SWAP) -1 else WeekCalc.teachingWeek(settings, date),
-                        )
-                    }
-                if (rows.isEmpty()) {
-                    holidayMessage = "该学期区间没有内置节假日"
-                    holidayRows = null
-                } else {
-                    holidayMessage = ""
-                    holidayRows = rows
-                }
-            }) { Text("节假日导入（2026 安排）") }
+            SettingsHeader(
+                title = "课表",
+                showBack = true,
+                onBack = ::closeSecondaryPage,
+                actions = {
+                    TextButton(onClick = { secondaryPage = "图片导入" }) { Text("图片导入") }
+                    TextButton(onClick = {
+                        // 按学期区间取内置 2026 年国务院安排，核对后一次性写入 overrides
+                        val rows = BuiltInHolidays.entriesForTerm(WeekCalc.termMonday(settings), settings.totalWeeks)
+                            .map { entry ->
+                                val date = LocalDate.parse(entry.date)
+                                HolidayRow(
+                                    date = date,
+                                    title = entry.note,
+                                    selected = true,
+                                    kind = entry.kind,
+                                    swapToDayOfWeek = entry.swapToDayOfWeek,
+                                    swapToWeek = if (entry.kind == DayKind.SWAP) -1 else WeekCalc.teachingWeek(settings, date),
+                                )
+                            }
+                        if (rows.isEmpty()) {
+                            holidayMessage = "该学期区间没有内置节假日"
+                            holidayRows = null
+                        } else {
+                            holidayMessage = ""
+                            holidayRows = rows
+                        }
+                    }) { Text("节假日") }
+                },
+            )
+            HorizontalDivider(Modifier.padding(bottom = 6.dp))
             if (holidayMessage.isNotBlank()) Text(holidayMessage, fontSize = 11.sp)
             timetable()
         }
@@ -184,41 +198,59 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(12.dp)
     ) {
-        Text(secondaryPage.ifBlank { "设置" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         if (secondaryPage.isBlank()) {
-            listOf(
-                "课表",
-                "学期与作息",
-                "任务",
-                "外观",
-                "天气",
-                "数据备份",
-                "提醒权限",
-            ).forEach { title ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    TextButton(onClick = { secondaryPage = title }, modifier = Modifier.fillMaxWidth()) {
-                        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth().padding(8.dp))
+            SettingsHeader(title = "设置", showBack = false, onBack = ::closeSecondaryPage)
+            val themeLabel = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> "跟随系统"
+                ThemeMode.LIGHT -> "浅色"
+                ThemeMode.DARK -> "深色"
+            }
+            val menuItems = listOf(
+                "课表" to "已录入 ${courses.size} 门课 · 网格查看与图片导入",
+                "学期与作息" to "开学日、教学周校准与 ${settings.periods.size} 节时间",
+                "任务" to if (settings.digestEnabled) "每日 ${clockText(settings.digestMinute)} 早上播报" else "每日播报已关闭",
+                "外观" to themeLabel,
+                "天气" to "可选逐日预报（Open-Meteo）",
+                "数据备份" to "导出或恢复本地 planner.txt",
+                "提醒权限" to "通知：" + (if (notificationsOn) "已开" else "未开") + " · 精确闹钟：" + (if (exactAlarmOn) "已允许" else "未允许"),
+            )
+            menuItems.forEach { (title, summary) ->
+                Card(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clickable { dataMessage = ""; secondaryPage = title },
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             return@Column
         }
-        Row {
-            TextButton(onClick = { secondaryPage = "" }) { Text("返回设置") }
-            if (secondaryPage == "学期与作息" || secondaryPage == "任务") {
-            TextButton(onClick = {
-                termStartText = settings.termStartDate
-                totalWeeksText = settings.totalWeeks.toString()
-                reminderText = settings.defaultReminderMinutes.toString()
-                calibrationText = initialCalibrationText
-                calibrationEnabled = settings.manualWeek > 0
-                strongReminderDraft = settings.strongReminder
-                periodsDraft = settings.periods.map { it.startLabel to it.endLabel }
-                scheduleDraft = settings
-                dataMessage = "已撤销所有未保存修改"
-            }) { Text("全部撤销") }
-            }
-        }
+
+        SettingsHeader(
+            title = secondaryPage,
+            showBack = true,
+            onBack = ::closeSecondaryPage,
+            actions = {
+                if (secondaryPage == "学期与作息" || secondaryPage == "任务") {
+                    TextButton(onClick = {
+                        termStartText = settings.termStartDate
+                        totalWeeksText = settings.totalWeeks.toString()
+                        reminderText = settings.defaultReminderMinutes.toString()
+                        calibrationText = initialCalibrationText
+                        calibrationEnabled = settings.manualWeek > 0
+                        strongReminderDraft = settings.strongReminder
+                        periodsDraft = settings.periods.map { it.startLabel to it.endLabel }
+                        scheduleDraft = settings
+                        dataMessage = "已撤销所有未保存修改"
+                    }) { Text("全部撤销") }
+                }
+            },
+        )
+        HorizontalDivider(Modifier.padding(bottom = 8.dp))
 
         if (secondaryPage == "天气") WeatherSettings()
 
@@ -481,6 +513,32 @@ fun SettingsScreen(
                 editingPeriod = null
             },
         )
+    }
+}
+
+@Composable
+private fun SettingsHeader(
+    title: String,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showBack) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f).padding(start = if (showBack) 0.dp else 4.dp),
+        )
+        actions()
     }
 }
 

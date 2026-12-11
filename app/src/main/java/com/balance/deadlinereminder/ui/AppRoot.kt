@@ -220,6 +220,7 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                             onBackToNow = { weekOffset = 0 },
                             onAdd = { newSlot = 1 to 1 },
                             onEdit = { editing = it },
+                            onAddAt = { day, period -> newSlot = day to period },
                         )
                     },
                     onRestore = {

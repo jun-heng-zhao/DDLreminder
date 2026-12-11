@@ -8,6 +8,9 @@ import com.balance.deadlinereminder.data.ScheduleData
 import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.domain.WeekCalc
 import com.balance.deadlinereminder.remind.ReminderReceiver
+import com.balance.deadlinereminder.ui.circularInitialIndex
+import com.balance.deadlinereminder.ui.circularValueAt
+import com.balance.deadlinereminder.ui.circularWheelCount
 import com.balance.deadlinereminder.ui.taskRowMeta
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,5 +99,18 @@ class BugReproTest {
         val (plText, plOverdue) = taskRowMeta(plain, now)
         assertEquals("", plText)
         assertFalse(plOverdue)
+    }
+
+    @Test
+    fun 循环滚轮索引在跨零点与尾部时无缝回绕() {
+        val hours = (0..23).toList()
+        val count = circularWheelCount(hours.size, cycles = 100)
+        val start = circularInitialIndex(hours, 0, cycles = 100)
+
+        assertEquals(2400, count)
+        assertEquals(0, circularValueAt(hours, start))
+        assertEquals(23, circularValueAt(hours, start - 1))
+        assertEquals(0, circularValueAt(hours, start + 24))
+        assertEquals(1, circularWheelCount(1, cycles = 100))
     }
 }
