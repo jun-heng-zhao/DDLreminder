@@ -1,6 +1,7 @@
 package com.balance.deadlinereminder
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,11 +25,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalContext
 import com.balance.deadlinereminder.data.Store
 import com.balance.deadlinereminder.data.ThemeMode
+import com.balance.deadlinereminder.remind.Notifier
 import com.balance.deadlinereminder.ui.AppRoot
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Notifier.stopAlarm()
         setContent {
             val context = LocalContext.current
             val store = remember { Store.get(context) }
@@ -56,5 +59,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Notifier.stopAlarm()
     }
 }

@@ -23,14 +23,14 @@ Android 原生（Kotlin + Jetpack Compose，minSdk 26，包名 `com.balance.dead
 
 - **任务状态的唯一可观察源是 `Store.taskFlow`**。加载、恢复、CRUD、完成、每日复位都必须经 `Store` 发布；Compose 不得另存任务列表副本。
 - **没有 ViewModel 层，也没有 DI 框架（无 Hilt/Dagger）、没有数据库（无 Room）**。状态持有者是 `Store` 单例 + Compose 状态。若某建议要求引入这些，先说明理由并取得确认。
-- **Codec 兼容性**：`planner.txt` 新字段只能追加在行尾，并为缺失字段给默认值，否则会破坏旧备份。
-- 排程逻辑必须留在纯 Kotlin 的 `domain/PlanEngine.kt`，不得耦合 Android API，以便 JVM 单测。
-- 每日任务以本地 04:00 为任务日边界复位；00:00–03:59 属于前一任务日；普通已完成任务从列表移除。
+- **Codec 兼容性**：`planner.txt` 保持 `v2` 列位与末尾追加规则，不破坏真机既有数据的读取。
+- 课表计算逻辑留在纯 Kotlin 的 `domain/WeekCalc.kt`，不得耦合 Android API，以便 JVM 单测。
+- 每日任务以本地 04:00 为任务日边界复位；00:00–03:59 属于前一任务日；普通已完成任务从列表移除（界面支持 Snackbar 撤销）。
 - **天气是唯一联网例外**：`weather/` 包默认关闭，开启后仅以 HTTPS 访问固定 host（`api.open-meteo.com`），只发所选城市的坐标；城市从内置的省市两级列表点选（`PRESET_PROVINCES`，34 个省级行政区到地级市），不搜索、不查地名。不申请定位权限，配置与缓存在私有 SharedPreferences(`weather`)，不进 `planner.txt`。入口为 `CalendarWeather(date)` 与 `WeatherSettings()`（`internal`）。
 
 ## UI 约束
 
-- 主导航固定三页：今日 / 日历 / 设置，任务页是首屏。`ScheduleScreen.kt` **当前未接线**（仅参与编译），不要假设它在导航里。
+- 主导航固定三页：今日 / 日历 / 设置，任务页是首屏。
 - 布局用相对约束、对齐线、权重；**禁止用固定像素偏移或负 margin 修补视觉对齐**。Material 语义色跟随系统深浅色；事件与日历使用中性色、文字标签和分隔线。
 - 待办行由完成方框与事件名组成；点击名称打开共享笔记编辑器。
 - 删除通过编辑器内确认操作；普通待办完成后移除，每日待办按任务日复位。

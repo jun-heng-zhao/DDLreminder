@@ -24,6 +24,7 @@ class TaskActionReceiver : BroadcastReceiver() {
         }
 
         val notificationId = intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0)
+        Notifier.stopAlarm()
         runCatching { NotificationManagerCompat.from(context).cancel(notificationId) }
 
         // 完成一改，剩下的排程全变了，立刻重排

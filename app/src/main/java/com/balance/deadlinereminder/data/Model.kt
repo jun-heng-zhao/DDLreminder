@@ -92,28 +92,10 @@ data class AppSettings(
     val overrides: List<DayOverride> = emptyList(),
     val manualWeek: Int = 0,                 // >0 时按校准周递增，0 使用开学基准
     val manualWeekMonday: String = "",        // 校准所在周周一，保留原开学日期以便恢复
-
-    // ↓↓↓ DDL 排程相关：这些参数决定"一天里到底有多少时间可以拿来赶 DDL"
-    val wakeMinute: Int = 8 * 60,               // 每天几点开始可用（当天第几分钟）
-    val sleepMinute: Int = 23 * 60,             // 每天几点之后不排活
-    val dailyCapMinutes: Int = 180,             // 每天最多安排多少分钟（防止把 15 小时都当空闲）
-    val commuteMinutes: Int = 60,               // 每天通勤时间，默认 1 小时
-    val mealMinutes: Int = 120,                 // 每天饮食时间，默认 2 小时
-    val sleepMinutes: Int = 540,                // 每天睡眠时间，默认 9 小时
-    val focusChunkMinutes: Int = 60,            // 单次专注时长，排程按它切块
-    val breakMinutes: Int = 10,                 // 两块之间的休息
-    val minSlotMinutes: Int = 20,               // 短于这个长度的空档不排
-    val sessionReminderEnabled: Boolean = true, // 到点提醒"该做这件事了"
-    val ddlWarnHours: Int = 24,                 // 提前多少小时预警
-    val ddlUrgentHours: Int = 3,                // 提前多少小时紧急提醒
     val digestEnabled: Boolean = true,          // 每天早上播报今天的安排
     val digestMinute: Int = 7 * 60 + 30,        // 播报时间
     val themeMode: ThemeMode = ThemeMode.SYSTEM, // 跟随系统、浅色或深色
-) {
-    /** 一天的可支配窗口；睡觉时间早于起床时间时按"至少半小时"兜底。 */
-    val workWindowStart: Int get() = wakeMinute.coerceIn(0, 1439)
-    val workWindowEnd: Int get() = sleepMinute.coerceIn(0, 1440).coerceAtLeast(workWindowStart + 30)
-}
+)
 
 /** 华侨大学作息时间表（教务处 2022-08-22 发布），第 1…13 节。设置页可改。 */
 fun defaultPeriods(): List<PeriodTime> = listOf(

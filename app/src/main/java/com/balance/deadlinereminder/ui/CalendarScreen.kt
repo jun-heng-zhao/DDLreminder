@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +53,8 @@ import com.balance.deadlinereminder.domain.WeekCalc
 import java.time.LocalDate
 import java.time.YearMonth
 
+
+private val CALENDAR_CLOCK_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
 
 /**
  * 教学日历：看整月的上课情况，调整放假/调休/假期。
@@ -180,7 +183,6 @@ fun CalendarScreen(
             TextButton(onClick = { editingDate = selectedDate }) { Text("休假与调课") }
         }
         if (active) CalendarWeather(selectedDate)
-        val clock = DateTimeFormatter.ofPattern("HH:mm")
         val classRows = monthCourses[selectedDate].orEmpty().map { occurrence ->
             Triple(occurrence.start, "课程 · ${classTime(occurrence)}", occurrence.course.name)
         }
@@ -196,7 +198,7 @@ fun CalendarScreen(
                 }
                 is Pair<*, *> -> {
                     val task = row.second as Task
-                    val whenLabel = (row.first as java.time.LocalDateTime).format(clock)
+                    val whenLabel = (row.first as java.time.LocalDateTime).format(CALENDAR_CLOCK_FORMAT)
                     val kind = if (task.deadlineTime != null) "截止" else "提醒"
                     Text("待办 · $whenLabel $kind", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelMedium)
                     TodoRow(task, onTaskEdit, onTaskDone)
@@ -213,6 +215,7 @@ fun CalendarScreen(
         DayEditDialog(
             date = date,
             currentWeek = week,
+            totalWeeks = settings.totalWeeks,
             existing = existing,
             onDismiss = { editingDate = null },
             onSave = { kind, swapTo, swapWeek, note ->
@@ -234,13 +237,14 @@ private fun vacationLabel(date: LocalDate): String = when (date.monthValue) {
 private fun DayEditDialog(
     date: LocalDate,
     currentWeek: Int,
+    totalWeeks: Int,
     existing: DayOverride?,
     onDismiss: () -> Unit,
     onSave: (DayKind, Int, Int, String) -> Unit,
 ) {
     var kind by remember(date) { mutableStateOf(existing?.kind ?: DayKind.NORMAL) }
-    var swapTo by remember(date) { mutableStateOf(existing?.swapToDayOfWeek ?: 0) }
-    var swapWeek by remember(date) { mutableStateOf(existing?.swapToWeek ?: currentWeek) }
+    var swapTo by remember(date) { mutableIntStateOf(existing?.swapToDayOfWeek ?: 0) }
+    var swapWeek by remember(date) { mutableIntStateOf(existing?.swapToWeek ?: currentWeek) }
     var note by remember(date) { mutableStateOf(existing?.note.orEmpty()) }
 
     AlertDialog(
@@ -301,7 +305,7 @@ private fun DayEditDialog(
                             )
                             (1..6).forEach { w ->
                                 val value = currentWeek - 1 + w
-                                if (value in 1..30) {
+                                if (value in 1..totalWeeks.coerceIn(1, 60)) {
                                     FilterChip(
                                         selected = swapWeek == value,
                                         onClick = { swapWeek = value },

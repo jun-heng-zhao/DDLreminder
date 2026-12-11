@@ -20,6 +20,7 @@ object Codec {
     fun encode(data: ScheduleData): String = buildString {
         val s = data.settings
         appendLine(VERSION)
+        // 第 7-15、18-20 列是已退役排程参数的兼容占位，保持 16/17（播报）与 21（主题）列位不变。
         appendLine(
             listOf(
                 "S",
@@ -29,20 +30,10 @@ object Codec {
                 if (s.strongReminder) "1" else "0",
                 s.manualWeek.toString(),
                 esc(s.manualWeekMonday),
-                s.wakeMinute.toString(),
-                s.sleepMinute.toString(),
-                s.dailyCapMinutes.toString(),
-                s.focusChunkMinutes.toString(),
-                s.breakMinutes.toString(),
-                s.minSlotMinutes.toString(),
-                if (s.sessionReminderEnabled) "1" else "0",
-                s.ddlWarnHours.toString(),
-                s.ddlUrgentHours.toString(),
+                "0", "0", "0", "0", "0", "0", "0", "0", "0",
                 if (s.digestEnabled) "1" else "0",
                 s.digestMinute.toString(),
-                s.commuteMinutes.toString(),
-                s.mealMinutes.toString(),
-                s.sleepMinutes.toString(),
+                "0", "0", "0",
                 s.themeMode.name,
             ).joinToString("\t")
         )
@@ -108,22 +99,8 @@ object Codec {
                         strongReminder = f.getOrNull(4) == "1",
                         manualWeek = f.getOrNull(5)?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                         manualWeekMonday = unesc(f.getOrNull(6).orEmpty()),
-                        wakeMinute = (f.getOrNull(7)?.toIntOrNull() ?: settings.wakeMinute).coerceIn(0, 1439),
-                        sleepMinute = (f.getOrNull(8)?.toIntOrNull() ?: settings.sleepMinute).coerceIn(0, 1440),
-                        dailyCapMinutes = (f.getOrNull(9)?.toIntOrNull() ?: settings.dailyCapMinutes)
-                            .coerceIn(15, 1440),
-                        focusChunkMinutes = (f.getOrNull(10)?.toIntOrNull() ?: settings.focusChunkMinutes)
-                            .coerceIn(5, 600),
-                        breakMinutes = (f.getOrNull(11)?.toIntOrNull() ?: settings.breakMinutes).coerceIn(0, 120),
-                        minSlotMinutes = (f.getOrNull(12)?.toIntOrNull() ?: settings.minSlotMinutes).coerceIn(5, 240),
-                        sessionReminderEnabled = f.getOrNull(13)?.let { it == "1" } ?: settings.sessionReminderEnabled,
-                        ddlWarnHours = (f.getOrNull(14)?.toIntOrNull() ?: settings.ddlWarnHours).coerceIn(1, 336),
-                        ddlUrgentHours = (f.getOrNull(15)?.toIntOrNull() ?: settings.ddlUrgentHours).coerceIn(1, 168),
                         digestEnabled = f.getOrNull(16)?.let { it == "1" } ?: settings.digestEnabled,
                         digestMinute = (f.getOrNull(17)?.toIntOrNull() ?: settings.digestMinute).coerceIn(0, 1439),
-                        commuteMinutes = (f.getOrNull(18)?.toIntOrNull() ?: settings.commuteMinutes).coerceIn(0, 1440),
-                        mealMinutes = (f.getOrNull(19)?.toIntOrNull() ?: settings.mealMinutes).coerceIn(0, 1440),
-                        sleepMinutes = (f.getOrNull(20)?.toIntOrNull() ?: settings.sleepMinutes).coerceIn(0, 1440),
                         themeMode = runCatching { ThemeMode.valueOf(f.getOrNull(21).orEmpty()) }
                             .getOrDefault(ThemeMode.SYSTEM),
                     )
@@ -191,7 +168,7 @@ object Codec {
     }
 
     private fun esc(s: String): String =
-        s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
+        s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
 
     private fun unesc(s: String): String {
         if (!s.contains('\\')) return s
@@ -203,6 +180,7 @@ object Codec {
                 when (s[i + 1]) {
                     't' -> sb.append('\t')
                     'n' -> sb.append('\n')
+                    'r' -> sb.append('\r')
                     '\\' -> sb.append('\\')
                     else -> sb.append(s[i + 1])
                 }

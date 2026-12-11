@@ -93,30 +93,12 @@ class CodecTest {
     }
 
     @Test
-    fun 排程参数也一起落盘() {
+    fun 播报设置落盘并保持兼容列位() {
         val tuned = settings.copy(
-            wakeMinute = 7 * 60,
-            sleepMinute = 22 * 60 + 30,
-            dailyCapMinutes = 240,
-            focusChunkMinutes = 45,
-            breakMinutes = 15,
-            minSlotMinutes = 25,
-            sessionReminderEnabled = false,
-            ddlWarnHours = 48,
-            ddlUrgentHours = 6,
             digestEnabled = false,
             digestMinute = 8 * 60,
         )
         val decoded = Codec.decode(Codec.encode(ScheduleData(emptyList(), tuned))).settings
-        assertEquals(7 * 60, decoded.wakeMinute)
-        assertEquals(22 * 60 + 30, decoded.sleepMinute)
-        assertEquals(240, decoded.dailyCapMinutes)
-        assertEquals(45, decoded.focusChunkMinutes)
-        assertEquals(15, decoded.breakMinutes)
-        assertEquals(25, decoded.minSlotMinutes)
-        assertEquals(false, decoded.sessionReminderEnabled)
-        assertEquals(48, decoded.ddlWarnHours)
-        assertEquals(6, decoded.ddlUrgentHours)
         assertEquals(false, decoded.digestEnabled)
         assertEquals(8 * 60, decoded.digestMinute)
     }

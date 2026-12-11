@@ -53,7 +53,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val task = store.tasks.firstOrNull { it.id == taskId } ?: return
         if (task.done) return
         val scheduledAt = parseDateTime(intent.getStringExtra(EXTRA_KEY).orEmpty()) ?: return
-        if (task.effectiveReminderAt != scheduledAt || now.isBefore(scheduledAt)) return
+        if (task.effectiveReminderAt != scheduledAt || !isWithinTriggerWindow(now, scheduledAt)) return
 
         val title = "DDL 提醒：${task.title}"
         val text = buildString {
@@ -72,9 +72,13 @@ class ReminderReceiver : BroadcastReceiver() {
         val task = store.tasks.firstOrNull { it.id == taskId } ?: return
         if (!task.daily || task.done) return
         val minute = task.dailyRemindMinute
-        // 只在设定时刻之后响：提前不响；用户当天勾掉后（done=true）当天静音。
-        if (now.toLocalTime().let { it.hour * 60 + it.minute } < minute) return
-        Notifier.showDaily(context, ReminderScheduler.notificationId("$taskId@daily@" + now.toLocalDate()), taskId, task.title)
+        val scheduledDate = intent.getStringExtra(EXTRA_KEY)
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?: now.toLocalDate()
+        val scheduledAt = scheduledDate.atTime(minute / 60, minute % 60)
+        // 允许少量提前误差，避免系统闹钟早到几秒时既被拒收又不再重排；当天已完成已由 task.done 静音
+        if (!isWithinTriggerWindow(now, scheduledAt)) return
+        Notifier.showDaily(context, ReminderScheduler.notificationId("$taskId@daily@$scheduledDate"), taskId, task.title)
     }
 
     private fun onDigest(context: Context, intent: Intent, now: LocalDateTime) {
@@ -90,10 +94,15 @@ class ReminderReceiver : BroadcastReceiver() {
         fun clock(hour: Int, minute: Int) = "%02d:%02d".format(hour, minute)
         val classes = WeekCalc.coursesOn(settings, courses, date)
         val due = tasks.filterNot { it.done }.mapNotNull { task ->
-            val time = task.deadlineTime ?: parseDateTime(task.reminderAt) ?: return@mapNotNull null
-            if (time.toLocalDate() != date) return@mapNotNull null
-            val kind = if (task.deadlineTime != null) "截止" else "提醒"
-            time to "${task.title}（$kind）"
+            if (task.daily) {
+                val minute = task.dailyRemindMinute
+                date.atTime(minute / 60, minute % 60) to "${task.title}（每日）"
+            } else {
+                val time = task.deadlineTime ?: parseDateTime(task.reminderAt) ?: return@mapNotNull null
+                if (time.toLocalDate() != date) return@mapNotNull null
+                val kind = if (task.deadlineTime != null) "截止" else "提醒"
+                time to "${task.title}（$kind）"
+            }
         }.sortedBy { it.first }
 
         return buildString {
@@ -122,5 +131,10 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_MINUTES = "minutes"
         const val EXTRA_STRONG = "strong"
         const val EXTRA_KEY = "key"
+        const val EARLY_TOLERANCE_SECONDS = 5L
+
+        /** 允许与调度提前量一致的误差窗口，防止系统早到数秒时漏响且不重排。 */
+        fun isWithinTriggerWindow(now: LocalDateTime, scheduledAt: LocalDateTime): Boolean =
+            !now.isBefore(scheduledAt.minusSeconds(EARLY_TOLERANCE_SECONDS))
     }
 }

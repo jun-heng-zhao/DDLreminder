@@ -14,6 +14,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 @Composable
@@ -64,9 +69,11 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
     var newSlot by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var settingsSecondaryPage by remember { mutableStateOf(false) } // 二级设置页自行处理右滑返回
     var today by remember { mutableStateOf(LocalDate.now()) } // 跨日后触发今日课程与周数重算
+    var nowMinute by remember { mutableStateOf(LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)) } // 刷新待办倒计时
     var taskDay by remember { mutableStateOf(taskDayAt(LocalDateTime.now())) } // 每日任务固定在凌晨 4 点换日
     var taskEditorId by rememberSaveable { mutableStateOf<String?>(null) }
     val openTask: (Task) -> Unit = { taskEditorId = it.id }
+    val snackbarHostState = remember { SnackbarHostState() }
 
     fun persist(newCourses: List<Course> = courses, newSettings: AppSettings = settings) {
         if (newCourses == courses && newSettings == settings) return
@@ -83,6 +90,25 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
         ReminderScheduler.reschedule(context)
     }
 
+    /** 勾选完成时保留一份快照进 Snackbar，方便误触后立即撤销。 */
+    fun completeTaskWithUndo(id: String, done: Boolean) {
+        val snapshot = if (done) tasks.firstOrNull { it.id == id } else null
+        persistTasks { store.setTaskDone(id, done) }
+        if (snapshot != null) {
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = "已完成「${snapshot.title}」",
+                    actionLabel = "撤销",
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    persistTasks { store.upsertTask(snapshot.copy(done = false)) }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         Notifier.ensureChannels(context)
         ReminderScheduler.reschedule(context)
@@ -93,6 +119,8 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
             // 后台取消循环，恢复立即刷新；不注册解锁广播、不写课表文件。
             while (true) {
                 val now = LocalDateTime.now()
+                val minute = now.truncatedTo(ChronoUnit.MINUTES)
+                if (minute != nowMinute) nowMinute = minute
                 val date = now.toLocalDate() // 课程日期仍按自然日切换
                 if (date != today) {
                     today = date
@@ -112,6 +140,7 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
     val shownWeek = (currentWeek + weekOffset).coerceAtLeast(1)
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -149,12 +178,13 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                 0 -> Column(modifier = Modifier.fillMaxSize()) {
                     TaskScreen(
                         today = today,
+                        now = nowMinute,
                         tasks = tasks,
                         courses = courses,
                         settings = settings,
                         onCreate = { taskEditorId = "" },
                         onEdit = openTask,
-                        onDone = { id, done -> persistTasks { store.setTaskDone(id, done) } },
+                        onDone = ::completeTaskWithUndo,
                     )
                 }
 
@@ -164,7 +194,7 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                     today = today,
                     tasks = tasks,
                     onTaskEdit = openTask,
-                    onTaskDone = { id, done -> persistTasks { store.setTaskDone(id, done) } },
+                    onTaskDone = ::completeTaskWithUndo,
                     active = tab == 1,
                     onChange = { persist(newSettings = it) },
                 )

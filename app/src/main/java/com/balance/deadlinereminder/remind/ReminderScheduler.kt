@@ -84,7 +84,7 @@ object ReminderScheduler {
             var date = now.toLocalDate()
             val horizon = now.plusDays(HORIZON_DAYS.toLong()).toLocalDate()
             while (!date.isAfter(horizon)) {
-                add(4, task.id + "@daily@" + date, date.atTime(minute / 60, minute % 60), dailyIntent(context, task.id))
+                add(4, task.id + "@daily@" + date, date.atTime(minute / 60, minute % 60), dailyIntent(context, task.id, date))
                 date = date.plusDays(1)
             }
         }
@@ -109,7 +109,7 @@ object ReminderScheduler {
         )
 
         val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
-        val codes = mutableListOf<Int>()
+        val entries = mutableListOf<String>()
         val refreshAlarm = alarms.firstOrNull { it.intent.action == ACTION_TASK_REFRESH }
         val selectedAlarms = alarms
             .filterNot { it.intent.action == ACTION_TASK_REFRESH }
@@ -126,17 +126,21 @@ object ReminderScheduler {
                     // 没拿到精确闹钟权限就退化成普通闹钟，宁可晚几分钟也不能不响
                     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.atMillis, pending(context, alarm, PendingIntent.FLAG_UPDATE_CURRENT))
                 }
-                codes += alarm.code
+                val actionIndex = ALL_ACTIONS.indexOf(alarm.intent.action)
+                entries += if (actionIndex >= 0) "${alarm.code}:$actionIndex" else alarm.code.toString()
             }
         }
-        saveCodes(context, codes)
+        saveCodeEntries(context, entries)
     }
 
     fun cancelAll(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
-        loadCodes(context).forEach { code ->
-            // 取消困难：PendingIntent 的身份取决于 action+component，这里逐个 action 试一遍
-            ALL_ACTIONS.forEach { action ->
+        loadCodeEntries(context).forEach { entry ->
+            val parts = entry.split(':')
+            val code = parts.getOrNull(0)?.toIntOrNull() ?: return@forEach
+            val actionIndex = parts.getOrNull(1)?.toIntOrNull()
+            val actions = actionIndex?.let { ALL_ACTIONS.getOrNull(it) }?.let(::listOf) ?: ALL_ACTIONS
+            actions.forEach { action ->
                 val template = Intent(context, ReminderReceiver::class.java).setAction(action)
                 val pi = PendingIntent.getBroadcast(context, code, template, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
                 if (pi != null) {
@@ -145,7 +149,7 @@ object ReminderScheduler {
                 }
             }
         }
-        saveCodes(context, emptyList())
+        saveCodeEntries(context, emptyList())
     }
 
     private val ALL_ACTIONS = listOf(ACTION_CLASS, ACTION_DEADLINE, ACTION_DAILY, ACTION_DIGEST, ACTION_TASK_REFRESH)
@@ -178,10 +182,11 @@ object ReminderScheduler {
             putExtra(ReminderReceiver.EXTRA_KEY, remindAt.toString())
         }
 
-    private fun dailyIntent(context: Context, taskId: String) =
+    private fun dailyIntent(context: Context, taskId: String, date: java.time.LocalDate) =
         Intent(context, ReminderReceiver::class.java).apply {
             action = ACTION_DAILY
             putExtra(TaskActionReceiver.EXTRA_TASK_ID, taskId)
+            putExtra(ReminderReceiver.EXTRA_KEY, date.toString())
         }
 
     private fun digestIntent(context: Context, date: java.time.LocalDate) =
@@ -190,17 +195,18 @@ object ReminderScheduler {
             putExtra(ReminderReceiver.EXTRA_KEY, date.toString())
         }
 
-    private fun loadCodes(context: Context): List<Int> =
+    private fun loadCodeEntries(context: Context): List<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_CODES, "")
             .orEmpty()
             .split(',')
-            .mapNotNull { it.trim().toIntOrNull() }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
 
-    private fun saveCodes(context: Context, codes: List<Int>) {
+    private fun saveCodeEntries(context: Context, entries: List<String>) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_CODES, codes.joinToString(","))
+            .putString(KEY_CODES, entries.joinToString(","))
             .apply()
     }
 

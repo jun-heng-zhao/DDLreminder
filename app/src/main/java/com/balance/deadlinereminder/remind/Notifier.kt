@@ -190,11 +190,33 @@ object Notifier {
         )
     }
 
+    private val alarmLock = Any()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var activePlayer: MediaPlayer? = null
+    private var stopRunnable: Runnable? = null
+
+    /** 停掉当前正在播放的强提醒铃声。 */
+    fun stopAlarm() {
+        synchronized(alarmLock) {
+            stopRunnable?.let(mainHandler::removeCallbacks)
+            stopRunnable = null
+            activePlayer?.let { player ->
+                runCatching {
+                    if (player.isPlaying) player.stop()
+                    player.release()
+                }
+            }
+            activePlayer = null
+        }
+    }
+
     /**
      * 用 MediaPlayer 走闹钟音频流放一段铃声。
-     * 渠道声音在 HyperOS 上不一定响（通知被折叠/静音策略影响），自己放最稳。
+     * 渠道声音在 HyperOS 上不一定响（通知被折叠/静音策略影响），自己放最稳；
+     * 同时只保留一个播放器实例，避免多条提醒并发叠音。
      */
     private fun playAlarm(context: Context) {
+        stopAlarm()
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -207,17 +229,17 @@ object Notifier {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build()
                 )
-                setDataSource(context, uri)
+                setDataSource(context.applicationContext, uri)
                 isLooping = true
                 prepare()
                 start()
             }
-            Handler(Looper.getMainLooper()).postDelayed({
-                runCatching {
-                    if (player.isPlaying) player.stop()
-                    player.release()
-                }
-            }, 20_000)
+            synchronized(alarmLock) {
+                activePlayer = player
+                val stopTask = Runnable { stopAlarm() }
+                stopRunnable = stopTask
+                mainHandler.postDelayed(stopTask, 20_000)
+            }
         }
     }
 }

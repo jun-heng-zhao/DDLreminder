@@ -217,7 +217,7 @@ fun EditCourseDialog(
                 var ew = (endWeek.toIntOrNull() ?: sw).coerceAtLeast(sw)
                 val spec = if (irregular) selectedWeeks.sorted().joinToString(",") else ""
                 if (spec.isNotEmpty()) {
-                    val weeks = WeekCalc.parseWeeks(spec, 30)
+                    val weeks = WeekCalc.parseWeeks(spec, totalWeeks.coerceIn(1, 60))
                     if (weeks.isNotEmpty()) {
                         sw = weeks.first()
                         ew = weeks.last()

@@ -1,10 +1,11 @@
 package com.balance.deadlinereminder.remind
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** 开机 / 应用更新 / 改时间改时区后，闹钟会被系统清掉，这里补回来。 */
+/** 开机 / 应用更新 / 改时间改时区 / 精确闹钟权限变更后，及时重建闹钟。 */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -13,6 +14,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             -> runCatching { ReminderScheduler.reschedule(context) }
         }
     }

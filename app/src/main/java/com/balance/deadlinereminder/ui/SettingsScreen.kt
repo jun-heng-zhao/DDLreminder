@@ -371,16 +371,6 @@ fun SettingsScreen(
                         calibrationChanged -> WeekCalc.mondayOf(LocalDate.now()).toString()
                         else -> settings.manualWeekMonday
                     },
-                    wakeMinute = scheduleDraft.wakeMinute,
-                    sleepMinute = scheduleDraft.sleepMinute,
-                    dailyCapMinutes = scheduleDraft.dailyCapMinutes,
-                    commuteMinutes = scheduleDraft.commuteMinutes,
-                    mealMinutes = scheduleDraft.mealMinutes,
-                    sleepMinutes = scheduleDraft.sleepMinutes,
-                    focusChunkMinutes = scheduleDraft.focusChunkMinutes,
-                    breakMinutes = scheduleDraft.breakMinutes,
-                    minSlotMinutes = scheduleDraft.minSlotMinutes,
-                    sessionReminderEnabled = scheduleDraft.sessionReminderEnabled,
                     digestEnabled = scheduleDraft.digestEnabled,
                     digestMinute = scheduleDraft.digestMinute,
                 )
@@ -636,7 +626,7 @@ private fun ClockWheelDialog(setting: ClockSetting, onDismiss: () -> Unit) {
 
 @Composable
 private fun NumberWheelDialog(setting: WheelSetting, onDismiss: () -> Unit) {
-    var selected by remember(setting) { mutableStateOf(setting.selected) }
+    var selected by remember(setting) { mutableIntStateOf(setting.selected) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(setting.title) },

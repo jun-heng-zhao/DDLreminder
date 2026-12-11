@@ -132,11 +132,11 @@ object WeekCalc {
         return weekMatches(course, effectiveWeek(settings, date, termStartMonday))
     }
 
-    /** 把节次换算成具体时刻；节次超出作息表返回 null。 */
+    /** 把节次换算成具体时刻；节次超出作息表返回 null，24:00 夹紧到 23:59 避免回卷成零点。 */
     fun timeOfPeriod(periods: List<PeriodTime>, period: Int, end: Boolean): LocalTime? {
         val p = periods.getOrNull(period - 1) ?: return null
-        val minute = if (end) p.endMinute else p.startMinute
-        return LocalTime.of((minute / 60) % 24, minute % 60)
+        val minute = (if (end) p.endMinute else p.startMinute).coerceAtLeast(0)
+        return if (minute >= 1440) LocalTime.of(23, 59) else LocalTime.of(minute / 60, minute % 60)
     }
 
     /** 某天这门课的具体起止时间（考虑放假与调休）。 */

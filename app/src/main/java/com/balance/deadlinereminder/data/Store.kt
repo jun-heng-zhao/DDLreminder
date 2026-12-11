@@ -34,6 +34,7 @@ class Store private constructor(private val appContext: Context) {
 
     private val file = File(appContext.filesDir, "planner.txt")
     private val taskState = TaskState()
+    private val lock = Any() // 前台 UI 与后台接收器共用单例，读写落盘必须串行化
 
     /** 外部目录里的备份：换包/换手机时用它，非 debuggable 的正式包也能靠它恢复数据。 */
     private val externalFile: File?
@@ -51,15 +52,17 @@ class Store private constructor(private val appContext: Context) {
         private set(value) = taskState.replace(value)
 
     init {
-        load()
-        refreshDailyTasks()
+        synchronized(lock) {
+            load()
+            refreshDailyTasks()
+        }
     }
 
     private fun load() {
         // 刚装完/刚换包时内部数据是空的，但外部目录里可能留着上次的备份 → 自动恢复
         if (!file.exists()) {
             externalFile?.takeIf { it.exists() }?.let { backup ->
-                runCatching { file.writeText(backup.readText()) }
+                runCatching { writeAtomic(file, backup.readText()) }
             }
         }
         if (!file.exists()) return
@@ -69,25 +72,34 @@ class Store private constructor(private val appContext: Context) {
         tasks = data.tasks
     }
 
+    private fun writeAtomic(target: File, content: String) {
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp")
+        tmp.writeText(content)
+        if (!tmp.renameTo(target)) {
+            target.writeText(content)
+            tmp.delete()
+        }
+    }
+
     fun update(
         courses: List<Course> = this.courses,
         settings: AppSettings = this.settings,
         tasks: List<Task> = this.tasks,
         taskDay: LocalDate = taskDayAt(LocalDateTime.now()),
-    ) {
+    ) = synchronized(lock) {
         val maintainedTasks = refreshDailyTaskStates(tasks, taskDay)
         this.courses = courses
         this.settings = settings
         this.tasks = maintainedTasks
-        runCatching { file.writeText(Codec.encode(ScheduleData(courses, settings, maintainedTasks))) }
+        runCatching { writeAtomic(file, Codec.encode(ScheduleData(courses, settings, maintainedTasks))) }
     }
 
     /** 导出一份到外部目录，返回路径；失败返回 null。 */
-    fun exportToExternal(): String? {
+    fun exportToExternal(): String? = synchronized(lock) {
         val target = externalFile ?: return null
-        return runCatching {
-            target.parentFile?.mkdirs()
-            target.writeText(Codec.encode(ScheduleData(courses, settings, tasks)))
+        runCatching {
+            writeAtomic(target, Codec.encode(ScheduleData(courses, settings, tasks)))
             target.absolutePath
         }.getOrNull()
     }
@@ -95,46 +107,46 @@ class Store private constructor(private val appContext: Context) {
     fun externalBackupPath(): String? = externalFile?.takeIf { it.exists() }?.absolutePath
 
     /** 从外部目录恢复。 */
-    fun importFromExternal(): Boolean {
+    fun importFromExternal(): Boolean = synchronized(lock) {
         val source = externalFile?.takeIf { it.exists() } ?: return false
         val parsed = runCatching { Codec.decode(source.readText()) }.getOrNull() ?: return false
         update(parsed.courses, parsed.settings, parsed.tasks)
-        return true
+        true
     }
 
     // ---- 课表 ----
 
-    fun upsert(course: Course): List<Course> {
+    fun upsert(course: Course): List<Course> = synchronized(lock) {
         val next = courses.toMutableList()
         val idx = next.indexOfFirst { it.id == course.id }
         if (idx >= 0) next[idx] = course else next += course
         update(courses = next)
-        return next
+        next
     }
 
-    fun delete(courseId: String): List<Course> {
+    fun delete(courseId: String): List<Course> = synchronized(lock) {
         val next = courses.filterNot { it.id == courseId }
         update(courses = next)
-        return next
+        next
     }
 
     // ---- DDL 任务 ----
 
-    fun upsertTask(task: Task): List<Task> {
+    fun upsertTask(task: Task): List<Task> = synchronized(lock) {
         val next = tasks.toMutableList()
         val idx = next.indexOfFirst { it.id == task.id }
         if (idx >= 0) next[idx] = task else next += task
         update(tasks = next)
-        return tasks
+        tasks
     }
 
-    fun deleteTask(taskId: String): List<Task> {
+    fun deleteTask(taskId: String): List<Task> = synchronized(lock) {
         val next = tasks.filterNot { it.id == taskId }
         update(tasks = next)
-        return next
+        next
     }
 
-    fun setTaskDone(taskId: String, done: Boolean): List<Task> {
+    fun setTaskDone(taskId: String, done: Boolean): List<Task> = synchronized(lock) {
         val taskDay = taskDayAt(LocalDateTime.now())
         val next = tasks.map { task ->
             if (task.id != taskId) task
@@ -145,16 +157,16 @@ class Store private constructor(private val appContext: Context) {
             else task.copy(done = false, completedOn = if (task.daily) "" else task.completedOn)
         }
         update(tasks = next, taskDay = taskDay)
-        return tasks
+        tasks
     }
 
     /** 每天凌晨 4 点跨任务日，使上一任务日完成的每日任务重新出现。 */
-    fun refreshDailyTasks(now: LocalDateTime = LocalDateTime.now()): List<Task> {
+    fun refreshDailyTasks(now: LocalDateTime = LocalDateTime.now()): List<Task> = synchronized(lock) {
         val taskDay = taskDayAt(now)
         val previous = tasks
         val next = taskState.refreshDaily(taskDay)
         if (next != previous) update(tasks = next, taskDay = taskDay)
-        return next
+        next
     }
 
     companion object {
