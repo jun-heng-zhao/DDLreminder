@@ -95,6 +95,7 @@ data class AppSettings(
     val digestEnabled: Boolean = true,          // 每天早上播报今天的安排
     val digestMinute: Int = 7 * 60 + 30,        // 播报时间
     val themeMode: ThemeMode = ThemeMode.SYSTEM, // 跟随系统、浅色或深色
+    val useAlarmClock: Boolean = false,          // 走系统 AlarmClock 通道，避免国产 ROM 后台冻结截留提醒
 )
 
 /** 华侨大学作息时间表（教务处 2022-08-22 发布），第 1…13 节。设置页可改。 */

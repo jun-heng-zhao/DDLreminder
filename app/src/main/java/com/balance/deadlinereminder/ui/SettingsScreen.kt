@@ -7,6 +7,7 @@ import android.app.AlarmManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import com.balance.deadlinereminder.data.Store
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +58,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.balance.deadlinereminder.data.AppSettings
 import com.balance.deadlinereminder.data.BuiltInHolidays
 import com.balance.deadlinereminder.data.Course
@@ -102,10 +107,27 @@ fun SettingsScreen(
     var holidayMessage by remember { mutableStateOf("") } // 节假日导入结果提示
     var confirmRestore by remember { mutableStateOf(false) }
     var dataIsError by remember { mutableStateOf(false) }
-    val notificationsOn = NotificationManagerCompat.from(context).areNotificationsEnabled()
-    val exactAlarmOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    fun readNotificationsOn() = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    fun readExactAlarmOn() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() ?: false
     } else true
+    fun readIgnoringBattery() = context.getSystemService(PowerManager::class.java)
+        ?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    var notificationsOn by remember { mutableStateOf(readNotificationsOn()) }
+    var exactAlarmOn by remember { mutableStateOf(readExactAlarmOn()) }
+    var ignoringBattery by remember { mutableStateOf(readIgnoringBattery()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsOn = readNotificationsOn()
+                exactAlarmOn = readExactAlarmOn()
+                ignoringBattery = readIgnoringBattery()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     BackHandler(enabled = active && secondaryPage.isNotBlank()) { secondaryPage = if (secondaryPage == "图片导入") "课表" else "" }
     fun closeSecondaryPage() { secondaryPage = if (secondaryPage == "图片导入") "课表" else "" }
@@ -216,7 +238,9 @@ fun SettingsScreen(
                 "外观" to themeLabel,
                 "天气" to "可选逐日预报（Open-Meteo）",
                 "数据备份" to "导出或恢复本地 planner.txt",
-                "提醒权限" to "通知：" + (if (notificationsOn) "已开" else "未开") + " · 精确闹钟：" + (if (exactAlarmOn) "已允许" else "未允许"),
+                "提醒权限" to "通知：" + (if (notificationsOn) "已开" else "未开") +
+                    " · 精确闹钟：" + (if (exactAlarmOn) "已允许" else "未允许") +
+                    " · 省电：" + (if (ignoringBattery) "无限制" else "受限"),
             )
             menuItems.forEach { (title, summary) ->
                 Card(
@@ -534,8 +558,38 @@ fun SettingsScreen(
                         },
                     )
                     HorizontalDivider()
+                    SettingTapRow(
+                        label = "后台省电策略",
+                        value = if (ignoringBattery) "无限制" else "受限（去放行）",
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                            }.onFailure {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                        .setData(Uri.fromParts("package", context.packageName, null))
+                                )
+                            }
+                        },
+                    )
+                    HorizontalDivider()
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("系统闹钟通道", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "防止国产系统后台冻结截留提醒；开启后状态栏会显示闹钟图标",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = settings.useAlarmClock,
+                            onCheckedChange = { onChange(settings.copy(useAlarmClock = it)) },
+                        )
+                    }
+                    HorizontalDivider()
                     Text(
-                        "小米 / HyperOS 等系统建议在应用设置中开启「自启动」并关闭省电限制，避免后台闹钟被延迟。",
+                        "小米 / HyperOS 等系统建议在应用设置中开启「自启动」并把省电策略设为「无限制」，避免后台冻结截留闹钟。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

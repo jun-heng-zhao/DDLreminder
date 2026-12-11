@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.balance.deadlinereminder.MainActivity
 import com.balance.deadlinereminder.data.Store
 import com.balance.deadlinereminder.data.nextTaskRefreshAt
 import com.balance.deadlinereminder.domain.WeekCalc
@@ -109,6 +110,14 @@ object ReminderScheduler {
         )
 
         val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+        val showIntent = if (settings.useAlarmClock && exactAllowed) {
+            PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else null
         val entries = mutableListOf<String>()
         val refreshAlarm = alarms.firstOrNull { it.intent.action == ACTION_TASK_REFRESH }
         val selectedAlarms = alarms
@@ -120,11 +129,14 @@ object ReminderScheduler {
             .sortedBy { it.atMillis }
         selectedAlarms.forEach { alarm ->
             runCatching {
-                if (exactAllowed) {
-                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.atMillis, pending(context, alarm, PendingIntent.FLAG_UPDATE_CURRENT))
+                val operation = pending(context, alarm, PendingIntent.FLAG_UPDATE_CURRENT)
+                if (shouldUseAlarmClock(alarm.intent.action, settings.useAlarmClock, exactAllowed) && showIntent != null) {
+                    am.setAlarmClock(AlarmManager.AlarmClockInfo(alarm.atMillis, showIntent), operation)
+                } else if (exactAllowed) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.atMillis, operation)
                 } else {
                     // 没拿到精确闹钟权限就退化成普通闹钟，宁可晚几分钟也不能不响
-                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.atMillis, pending(context, alarm, PendingIntent.FLAG_UPDATE_CURRENT))
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarm.atMillis, operation)
                 }
                 val actionIndex = ALL_ACTIONS.indexOf(alarm.intent.action)
                 entries += if (actionIndex >= 0) "${alarm.code}:$actionIndex" else alarm.code.toString()
@@ -132,6 +144,10 @@ object ReminderScheduler {
         }
         saveCodeEntries(context, entries)
     }
+
+    /** 04:00 静默维护任务不走系统闹钟图标通道，其余提醒按开关与权限决定。 */
+    fun shouldUseAlarmClock(action: String?, useAlarmClock: Boolean, exactAllowed: Boolean): Boolean =
+        useAlarmClock && exactAllowed && action != ACTION_TASK_REFRESH
 
     fun cancelAll(context: Context) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return

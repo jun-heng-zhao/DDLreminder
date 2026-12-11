@@ -93,14 +93,17 @@ class CodecTest {
     }
 
     @Test
-    fun 播报设置落盘并保持兼容列位() {
+    fun 播报与闹钟通道设置落盘并保持兼容列位() {
         val tuned = settings.copy(
             digestEnabled = false,
             digestMinute = 8 * 60,
+            useAlarmClock = true,
         )
         val decoded = Codec.decode(Codec.encode(ScheduleData(emptyList(), tuned))).settings
         assertEquals(false, decoded.digestEnabled)
         assertEquals(8 * 60, decoded.digestMinute)
+        assertEquals(true, decoded.useAlarmClock)
+        assertEquals(false, Codec.decode("v2\nS\t2026-09-07\t20\t20\t0").settings.useAlarmClock)
     }
 
     @Test

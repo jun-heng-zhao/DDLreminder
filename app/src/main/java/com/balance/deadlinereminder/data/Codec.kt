@@ -35,6 +35,7 @@ object Codec {
                 s.digestMinute.toString(),
                 "0", "0", "0",
                 s.themeMode.name,
+                if (s.useAlarmClock) "1" else "0",
             ).joinToString("\t")
         )
         s.periods.forEach { p ->
@@ -103,6 +104,7 @@ object Codec {
                         digestMinute = (f.getOrNull(17)?.toIntOrNull() ?: settings.digestMinute).coerceIn(0, 1439),
                         themeMode = runCatching { ThemeMode.valueOf(f.getOrNull(21).orEmpty()) }
                             .getOrDefault(ThemeMode.SYSTEM),
+                        useAlarmClock = f.getOrNull(22) == "1",
                     )
                 }
                 "P" -> {

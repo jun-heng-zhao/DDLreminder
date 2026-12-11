@@ -8,6 +8,7 @@ import com.balance.deadlinereminder.data.ScheduleData
 import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.domain.WeekCalc
 import com.balance.deadlinereminder.remind.ReminderReceiver
+import com.balance.deadlinereminder.remind.ReminderScheduler
 import com.balance.deadlinereminder.ui.circularInitialIndex
 import com.balance.deadlinereminder.ui.circularValueAt
 import com.balance.deadlinereminder.ui.circularWheelCount
@@ -112,5 +113,14 @@ class BugReproTest {
         assertEquals(23, circularValueAt(hours, start - 1))
         assertEquals(0, circularValueAt(hours, start + 24))
         assertEquals(1, circularWheelCount(1, cycles = 100))
+    }
+
+    @Test
+    fun 仅用户提醒在开启且具备精确权限时走系统闹钟通道() {
+        assertTrue(ReminderScheduler.shouldUseAlarmClock(ReminderScheduler.ACTION_DEADLINE, useAlarmClock = true, exactAllowed = true))
+        assertTrue(ReminderScheduler.shouldUseAlarmClock(ReminderScheduler.ACTION_CLASS, useAlarmClock = true, exactAllowed = true))
+        assertFalse(ReminderScheduler.shouldUseAlarmClock(ReminderScheduler.ACTION_TASK_REFRESH, useAlarmClock = true, exactAllowed = true))
+        assertFalse(ReminderScheduler.shouldUseAlarmClock(ReminderScheduler.ACTION_DEADLINE, useAlarmClock = false, exactAllowed = true))
+        assertFalse(ReminderScheduler.shouldUseAlarmClock(ReminderScheduler.ACTION_DEADLINE, useAlarmClock = true, exactAllowed = false))
     }
 }
