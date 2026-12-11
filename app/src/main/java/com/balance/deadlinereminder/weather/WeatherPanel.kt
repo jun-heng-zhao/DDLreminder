@@ -9,15 +9,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,15 +112,18 @@ internal fun CalendarWeather(date: LocalDate, modifier: Modifier = Modifier) {
     }
 }
 
-/** 设置页的天气卡片：显式启用 + 先选省再选市；配置独立于 AppSettings，不进 planner.txt。 */
+/** 设置页的天气卡片：显式启用 + 二级弹窗先选省再选市；配置独立于 AppSettings，不进 planner.txt。 */
 @Composable
 internal fun WeatherSettings(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     WeatherStore.ensureInit(context)
     val prefs by WeatherStore.prefs.collectAsState()
-    var province by rememberSaveable { mutableStateOf<String?>(null) } // 已展开的省，跨旋转保留
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    val currentProvince = remember(prefs.cityLabel) {
+        PRESET_PROVINCES.firstOrNull { p -> p.cities.any { it.name == prefs.cityLabel } }?.name
+    }
     Card(modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("天气", fontWeight = FontWeight.Bold)
@@ -125,33 +139,153 @@ internal fun WeatherSettings(modifier: Modifier = Modifier) {
                 )
             }
             if (prefs.enabled) {
-                Text(
-                    if (prefs.hasCity) "当前城市：${prefs.cityLabel}" else "尚未选择城市",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                FlowRow(Modifier.fillMaxWidth()) {
-                    PRESET_PROVINCES.forEach { p ->
-                        FilterChip(
-                            selected = province == p.name,
-                            onClick = { province = p.name }, // 展开该省的城市行
-                            label = { Text(p.name) },
+                HorizontalDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showPicker = true }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "城市",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            when {
+                                !prefs.hasCity -> "点击选择省份和城市"
+                                currentProvince != null && currentProvince != prefs.cityLabel -> "$currentProvince · ${prefs.cityLabel}"
+                                else -> prefs.cityLabel
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
                         )
                     }
-                }
-                PRESET_PROVINCES.firstOrNull { it.name == province }?.let { p ->
-                    FlowRow(Modifier.fillMaxWidth()) {
-                        p.cities.forEach { city ->
-                            FilterChip(
-                                selected = prefs.cityLabel == city.name,
-                                onClick = { WeatherStore.setCity(context, city) },
-                                label = { Text(city.name) },
-                            )
-                        }
-                    }
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "选择城市",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
     }
+
+    if (showPicker) {
+        CityPickerDialog(
+            currentCity = prefs.cityLabel,
+            currentProvince = currentProvince,
+            onDismiss = { showPicker = false },
+            onSelect = { city ->
+                WeatherStore.setCity(context, city)
+                showPicker = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun CityPickerDialog(
+    currentCity: String,
+    currentProvince: String?,
+    onDismiss: () -> Unit,
+    onSelect: (PresetCity) -> Unit,
+) {
+    var selectedProvinceName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedProvince = PRESET_PROVINCES.firstOrNull { it.name == selectedProvinceName }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            if (selectedProvince == null) {
+                Text("选择省份 / 地区")
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { selectedProvinceName = null }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回选省")
+                    }
+                    Text("${selectedProvince.name} · 选择城市")
+                }
+            }
+        },
+        text = {
+            if (selectedProvince == null) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    items(PRESET_PROVINCES, key = { it.name }) { province ->
+                        val isCurrent = province.name == currentProvince
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    if (province.cities.size == 1) onSelect(province.cities.first())
+                                    else selectedProvinceName = province.name
+                                }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                province.name,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                if (province.cities.size == 1) "直辖市" else "${province.cities.size} 个城市",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (province.cities.size > 1) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                    items(selectedProvince.cities, key = { it.name }) { city ->
+                        val isCurrent = city.name == currentCity
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelect(city) }
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                city.name,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (isCurrent) {
+                                Text(
+                                    "当前",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
 }
 
 /** CC BY 4.0 要求：展示 Open-Meteo 数据的位置旁提供指向官方的链接。 */
