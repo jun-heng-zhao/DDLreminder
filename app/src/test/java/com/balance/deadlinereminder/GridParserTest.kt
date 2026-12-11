@@ -297,4 +297,221 @@ class GridParserTest {
         assertTrue("应该认出项目决策分析，实际=$names", names.any { it.contains("项目决策") })
         assertTrue("应该认出专题研讨，实际=$names", names.any { it.contains("专题研讨") })
     }
+
+    /** 手机端今日校园课表截图实测（左列只认出「四」「六」、部分课程跨列粘连且学分换行）。 */
+    @Test
+    fun parse_realCpdailyTimetableScreenshot() {
+        val boxes = listOf(
+            OcrBox("17:28參", 75, 46, 219, 81),
+            OcrBox("くX教务管理系统(测试)", 53, 160, 769, 216),
+            OcrBox("く", 50, 292, 87, 349),
+            OcrBox("星期/", 37, 534, 91, 556),
+            OcrBox("节次", 42, 571, 87, 593),
+            OcrBox("四", 53, 1475, 75, 1496),
+            OcrBox("六", 52, 1969, 73, 1994),
+            OcrBox("移动软件", 159, 640, 302, 674),
+            OcrBox("开发(3学", 145, 685, 265, 721),
+            OcrBox("分)", 145, 735, 178, 761),
+            OcrBox("经3-1", 145, 772, 209, 797),
+            OcrBox("上午", 201, 534, 246, 556),
+            OcrBox("1-16周1-2节", 145, 809, 294, 836),
+            OcrBox("1-25", 213, 567, 263, 593),
+            OcrBox("移动软件", 159, 888, 302, 922),
+            OcrBox("分)", 145, 983, 178, 1009),
+            OcrBox("开发(3学", 145, 934, 267, 969),
+            OcrBox("2节", 145, 1057, 186, 1083),
+            OcrBox("2-16周(双)-", 133, 1016, 308, 1050),
+            OcrBox("分)", 145, 1479, 178, 1505),
+            OcrBox("系统(2学", 145, 1430, 267, 1465),
+            OcrBox("永409", 145, 1516, 221, 1541),
+            OcrBox("1-16周1-2节", 145, 1551, 292, 1581),
+            OcrBox("形势与政", 159, 1632, 302, 1666),
+            OcrBox("|策(五)(o.2", 125, 1675, 302, 1716),
+            OcrBox("5学分)", 145, 1727, 223, 1753),
+            OcrBox("|经302", 145, 1764, 220, 1789),
+            OcrBox("13-14,1-2", 145, 1802, 283, 1828),
+            OcrBox("く2026-2027学年第1学期〉", 338, 428, 742, 460),
+            OcrBox("上午", 392, 534, 436, 556),
+            OcrBox("#3-55", 371, 569, 454, 593),
+            OcrBox("分)", 336, 735, 369, 761),
+            OcrBox("杭603", 335, 773, 411, 798),
+            OcrBox("华商管理专业实验", 350, 640, 683, 674),
+            OcrBox("1-16F.3-4", 335, 810, 465, 835),
+            OcrBox("(模块) (2学()(s学分)", 325, 684, 660, 726),
+            OcrBox("信息分析", 350, 1136, 491, 1170),
+            OcrBox("与預測(2", 336, 1184, 467, 1218),
+            OcrBox("学分)", 336, 1231, 397, 1257),
+            OcrBox("|决策支持数据挖 微观经济", 160, 1381, 694, 1422),
+            OcrBox("杭302", 335, 1268, 410, 1294),
+            OcrBox("课表", 492, 297, 587, 343),
+            OcrBox("1-16,3-4", 335, 1303, 463, 1333),
+            OcrBox("OS1%l3④100%", 610, 42, 1007, 82),
+            OcrBox("(3.5)", 336, 1431, 445, 1457),
+            OcrBox("9-16,3-5", 335, 1469, 470, 1496),
+            OcrBox("书", 336, 1505, 359, 1528),
+            OcrBox("下午", 583, 534, 626, 556),
+            OcrBox("#6-75", 563, 568, 644, 594),
+            OcrBox("|节", 515, 771, 561, 799),
+            OcrBox("1-16,6-8", 526, 736, 657, 762),
+            OcrBox("3)", 560, 1431, 664, 1472),
+            OcrBox("杭803", 526, 1479, 603, 1505),
+            OcrBox("1-16H,6-8", 526, 1517, 657, 1544),
+            OcrBox("|学期周", 809, 422, 929, 464),
+            OcrBox("下午", 773, 532, 815, 556),
+            OcrBox("专业实验", 731, 639, 874, 674),
+            OcrBox("节", 717, 772, 742, 798),
+            OcrBox("#8-95", 752, 571, 838, 593),
+            OcrBox("()(35)", 716, 685, 837, 723),
+            OcrBox("1-16.6-8", 716, 736, 847, 761),
+            OcrBox("微观经济", 735, 1381, 885, 1422),
+            OcrBox("节", 717, 1553, 740, 1579),
+            OcrBox("3)", 750, 1431, 855, 1469),
+            OcrBox("杭803", 716, 1479, 793, 1505),
+            OcrBox("1-16,6-8", 716, 1517, 847, 1544),
+            OcrBox("日", 982, 430, 1004, 458),
+            OcrBox("晚上", 964, 532, 1007, 555),
+            OcrBox("#-135", 937, 571, 1035, 593),
+            OcrBox("数据挖掘", 921, 1384, 1062, 1418),
+            OcrBox("|节", 907, 1542, 931, 1567),
+            OcrBox("(3.5)", 907, 1429, 1016, 1457),
+            OcrBox("|经4-1", 896, 1465, 982, 1495),
+            OcrBox("1-118,11-13", 907, 1506, 1048, 1533),
+        )
+
+        val result = GridParser.parse(boxes, defaultTotalWeeks = 20)
+        assertEquals("courses=${result.courses.map { "${it.dayOfWeek}:${it.period}-${it.endPeriod}:${it.name}" }}", 10, result.courses.size)
+
+        fun pick(d: Int, p: Int) = result.courses.firstOrNull { it.dayOfWeek == d && it.period == p }
+            ?: error("missing day=$d period=$p in ${result.courses.map { "${it.dayOfWeek}:${it.period}-${it.endPeriod}:${it.name}" }}")
+
+        val mon1 = pick(1, 1)
+        assertEquals("移动软件开发", mon1.name)
+        assertEquals("经3-1", mon1.location)
+        assertEquals(2, mon1.endPeriod)
+        assertEquals(1, mon1.startWeek)
+        assertEquals(16, mon1.endWeek)
+
+        val mon3 = pick(1, 3)
+        assertTrue(mon3.name.startsWith("华商管理"))
+        assertEquals("杭603", mon3.location)
+        assertEquals(4, mon3.endPeriod)
+
+        val mon6 = pick(1, 6)
+        assertEquals("专业实验", mon6.name)
+        assertEquals(8, mon6.endPeriod)
+
+        val tue1 = pick(2, 1)
+        assertEquals("移动软件开发", tue1.name)
+        assertEquals(WeekParity.EVEN, tue1.parity)
+        assertEquals(2, tue1.endPeriod)
+
+        val wed3 = pick(3, 3)
+        assertTrue(wed3.name.startsWith("信息分析"))
+        assertEquals("杭302", wed3.location)
+        assertEquals(4, wed3.endPeriod)
+
+        val thu1 = pick(4, 1)
+        assertTrue(thu1.name.contains("决策支持") && thu1.name.contains("系统"))
+        assertEquals("永409", thu1.location)
+        assertEquals(2, thu1.endPeriod)
+
+        val thu3 = pick(4, 3)
+        assertTrue(thu3.name.startsWith("数据挖"))
+        assertEquals(5, thu3.endPeriod)
+        assertEquals(9, thu3.startWeek)
+        assertEquals(16, thu3.endWeek)
+
+        val thu6 = pick(4, 6)
+        assertEquals("微观经济", thu6.name)
+        assertEquals("杭803", thu6.location)
+        assertEquals(8, thu6.endPeriod)
+
+        val thu11 = pick(4, 11)
+        assertEquals("数据挖掘", thu11.name)
+        assertEquals("经4-1", thu11.location)
+        assertEquals(13, thu11.endPeriod)
+        assertEquals(1, thu11.startWeek)
+        assertEquals(11, thu11.endWeek)
+
+        val fri1 = pick(5, 1)
+        assertEquals("形势与政策(五)", fri1.name)
+        assertEquals("经302", fri1.location)
+        assertEquals(2, fri1.endPeriod)
+        assertEquals(13, fri1.startWeek)
+        assertEquals(14, fri1.endWeek)
+    }
+
+    @Test
+    fun parse_flatList_groupedByDaySingleAndMultiLine() {
+        val boxes = listOf(
+            box("周一", 80, 100, w = 60),
+            box("移动软件开发", 160, 160, w = 180),
+            box("08:00–09:40 · 周一 第 1-2 节 · 1-16 周 · 经3-1", 320, 200, w = 480),
+            box("华商管理(模块)", 160, 260, w = 180),
+            box("10:00–11:40 · 周一 第 3-4 节 · 1-16 周 · 杭603", 320, 300, w = 480),
+            box("周二", 80, 360, w = 60),
+            box("高等数学", 160, 420, w = 140),
+            box("1-2节 · 教三201 · 1-16周", 300, 420, w = 260),
+            box("周三", 80, 480, w = 60),
+            box("体育 第3节 操场 1-16周", 220, 530, w = 300),
+        )
+
+        val result = GridParser.parse(boxes, defaultTotalWeeks = 20)
+
+        assertEquals(4, result.courses.size)
+        val mon1 = result.courses[0]
+        assertEquals(1, mon1.dayOfWeek)
+        assertEquals(1, mon1.period)
+        assertEquals(2, mon1.endPeriod)
+        assertEquals("移动软件开发", mon1.name)
+        assertEquals("经3-1", mon1.location)
+
+        val mon3 = result.courses[1]
+        assertEquals(1, mon3.dayOfWeek)
+        assertEquals(3, mon3.period)
+        assertEquals(4, mon3.endPeriod)
+        assertEquals("华商管理(模块)", mon3.name)
+        assertEquals("杭603", mon3.location)
+
+        val tue1 = result.courses[2]
+        assertEquals(2, tue1.dayOfWeek)
+        assertEquals(1, tue1.period)
+        assertEquals(2, tue1.endPeriod)
+        assertEquals("高等数学", tue1.name)
+        assertEquals("教三201", tue1.location)
+
+        val wed3 = result.courses[3]
+        assertEquals(3, wed3.dayOfWeek)
+        assertEquals(3, wed3.period)
+        assertEquals(3, wed3.endPeriod)
+        assertEquals("体育", wed3.name)
+        assertEquals("操场", wed3.location)
+    }
+
+    @Test
+    fun parse_flatList_cardTitleAboveScheduleRow() {
+        val boxes = listOf(
+            box("移动软件开发(3学分)", 200, 100, w = 260),
+            box("周一 第1-2节 · 经3-1 · 1-16周", 220, 140, w = 320),
+            box("数据挖掘(3.5学分)", 200, 220, w = 260),
+            box("星期四 11-13节 · 经4-1 · 1-11周", 220, 260, w = 340),
+        )
+
+        val result = GridParser.parse(boxes, defaultTotalWeeks = 20)
+
+        assertEquals(2, result.courses.size)
+        assertEquals(1, result.courses[0].dayOfWeek)
+        assertEquals(1, result.courses[0].period)
+        assertEquals(2, result.courses[0].endPeriod)
+        assertEquals("移动软件开发", result.courses[0].name)
+        assertEquals("经3-1", result.courses[0].location)
+
+        assertEquals(4, result.courses[1].dayOfWeek)
+        assertEquals(11, result.courses[1].period)
+        assertEquals(13, result.courses[1].endPeriod)
+        assertEquals("数据挖掘", result.courses[1].name)
+        assertEquals("经4-1", result.courses[1].location)
+        assertEquals(1, result.courses[1].startWeek)
+        assertEquals(11, result.courses[1].endWeek)
+    }
 }
