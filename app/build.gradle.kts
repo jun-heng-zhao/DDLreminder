@@ -17,6 +17,9 @@ android {
         targetSdk = 36
         versionCode = 10
         versionName = "1.0.9"
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     // 发布签名：keystore.properties 在仓库外，不进版本库
@@ -36,9 +39,12 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            optimization {
-                enable = false
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
@@ -70,7 +76,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.material:material-icons-core")
 
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 
