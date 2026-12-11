@@ -1,11 +1,10 @@
-// 待办笔记编辑器：标题/正文、课程关联、快捷截止与提醒时间、循环时刻选择器。
+// 待办笔记编辑器与共享循环日期时间选择器。
 package com.balance.deadlinereminder.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,12 +49,10 @@ import com.balance.deadlinereminder.data.Task
 import com.balance.deadlinereminder.data.formatDateTime
 import com.balance.deadlinereminder.data.parseClockMinute
 import com.balance.deadlinereminder.data.parseDateTime
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 
 @Composable
@@ -93,7 +89,7 @@ internal fun TaskEditDialog(
         }
         else -> parseDateTime(reminder)?.let {
             if (it.isAfter(now)) dateTimeLabel(it) else "${dateTimeLabel(it)} · 已过"
-        } ?: defaultReminder?.takeIf { it.isAfter(now) }?.let { "${dateTimeLabel(it)}（截止前一天）" } ?: "待选时间"
+        } ?: defaultReminder?.takeIf { it.isAfter(now) }?.let(::dateTimeLabel) ?: "待选时间"
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -166,71 +162,27 @@ internal fun TaskEditDialog(
                                 Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                EditorToggle("每日待办（每天 04:00 复位）", daily) {
-                                    daily = it
-                                    if (it) reminder = ""
-                                    error = ""
-                                }
-
                                 if (!daily) {
-                                    HorizontalDivider()
                                     DateTimeRow(
                                         label = "截止时间",
                                         value = parseDateTime(deadline)?.let(::dateTimeLabel) ?: "选择日期和时间",
                                         onClick = { picker = "deadline" },
                                         onClear = if (deadline.isNotBlank()) ({ deadline = "" }) else null,
                                     )
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        val presets = listOf(
-                                            "今晚" to today.atTime(23, 59),
-                                            "明晚" to today.plusDays(1).atTime(23, 59),
-                                            "3天后" to today.plusDays(3).atTime(23, 59),
-                                            "本周日" to today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY)).atTime(23, 59),
-                                        )
-                                        presets.forEach { (label, target) ->
-                                            val formatted = formatDateTime(target)
-                                            FilterChip(
-                                                selected = deadline == formatted,
-                                                onClick = { deadline = formatted },
-                                                label = { Text(label) },
-                                            )
-                                        }
-                                    }
+                                    HorizontalDivider()
                                 }
 
-                                HorizontalDivider()
                                 DateTimeRow(
                                     label = "提醒时间",
                                     value = reminderLabel,
                                     onClick = { picker = "reminder" },
                                     onClear = if (reminder.isNotBlank()) ({ reminder = "" }) else null,
                                 )
-                                if (daily) {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf("08:00", "12:00", "19:00", "21:00").forEach { clock ->
-                                            FilterChip(
-                                                selected = reminder == clock || (reminder.isBlank() && clock == "19:00"),
-                                                onClick = { reminder = clock },
-                                                label = { Text(clock) },
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        val presets = listOfNotNull(
-                                            today.atTime(19, 0).takeIf { it.isAfter(now) }?.let { "今晚 19:00" to it },
-                                            ("明早 09:00" to today.plusDays(1).atTime(9, 0)),
-                                            ("明晚 19:00" to today.plusDays(1).atTime(19, 0)),
-                                        )
-                                        presets.forEach { (label, target) ->
-                                            val formatted = formatDateTime(target)
-                                            FilterChip(
-                                                selected = reminder == formatted,
-                                                onClick = { reminder = formatted },
-                                                label = { Text(label) },
-                                            )
-                                        }
-                                    }
+                                HorizontalDivider()
+                                EditorToggle("每日待办", daily) {
+                                    daily = it
+                                    if (it) reminder = ""
+                                    error = ""
                                 }
                             }
                         }
@@ -338,8 +290,7 @@ private fun DateTimeDialog(field: String, initial: LocalDateTime, onDismiss: () 
     } else {
         WheelTimeDialog(
             initial = dateTimeLabel(initial).takeLast(5),
-            onDismiss = { selectedDay = null },
-            dismissLabel = "重选日期",
+            onDismiss = onDismiss,
         ) { time ->
             parseDateTime("${LocalDate.parse(selectedDay)}T$time")?.let(onSelect)
         }
