@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.balance.deadlinereminder.AppContainer
 import com.balance.deadlinereminder.data.AppSettings
 import com.balance.deadlinereminder.data.Course
 import com.balance.deadlinereminder.data.Store
@@ -42,6 +43,7 @@ import com.balance.deadlinereminder.data.ThemeMode
 import com.balance.deadlinereminder.data.taskDayAt
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.balance.deadlinereminder.domain.WeekCalc
+import com.balance.deadlinereminder.mcp.McpForegroundService
 import com.balance.deadlinereminder.remind.Notifier
 import com.balance.deadlinereminder.remind.ReminderScheduler
 import kotlinx.coroutines.delay
@@ -57,9 +59,10 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
     val store = remember { Store.get(context) }
     val lifecycleOwner = LocalLifecycleOwner.current // 仅在前台恢复与检查日期
 
-    var courses by remember { mutableStateOf(store.courses) }
-    var settings by remember { mutableStateOf(store.settings) }
-    val tasks by store.taskFlow.collectAsState()
+    val scheduleData by store.dataFlow.collectAsState()
+    val courses = scheduleData.courses
+    val settings = scheduleData.settings
+    val tasks = scheduleData.tasks
     val pager = rememberPagerState(initialPage = 0, pageCount = { 3 }) // 任务、日历、设置；首屏就是今日任务
     val scope = rememberCoroutineScope()
     val tab = pager.currentPage
@@ -77,8 +80,6 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
 
     fun persist(newCourses: List<Course> = courses, newSettings: AppSettings = settings) {
         if (newCourses == courses && newSettings == settings) return
-        courses = newCourses
-        settings = newSettings
         store.update(newCourses, newSettings)
         onThemeModeChange(newSettings.themeMode)
         ReminderScheduler.reschedule(context)
@@ -112,6 +113,10 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
     LaunchedEffect(Unit) {
         Notifier.ensureChannels(context)
         ReminderScheduler.reschedule(context)
+        val container = AppContainer.get(context)
+        if (container.mcpConfigStore.current.enabled && !container.mcpServer.statusFlow.value.running) {
+            McpForegroundService.start(context)
+        }
     }
 
     LaunchedEffect(lifecycleOwner) {
@@ -224,9 +229,8 @@ fun AppRoot(onThemeModeChange: (ThemeMode) -> Unit = {}) {
                         )
                     },
                     onRestore = {
-                        courses = store.courses
-                        settings = store.settings
                         weekOffset = 0
+                        onThemeModeChange(store.settings.themeMode)
                         ReminderScheduler.reschedule(context)
                     },
                     onTestNotification = { Notifier.testNotification(context) },

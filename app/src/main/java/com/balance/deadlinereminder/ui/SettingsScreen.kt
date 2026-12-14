@@ -61,6 +61,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.balance.deadlinereminder.AppContainer
 import com.balance.deadlinereminder.data.AppSettings
 import com.balance.deadlinereminder.data.BuiltInHolidays
 import com.balance.deadlinereminder.data.Course
@@ -70,6 +71,8 @@ import com.balance.deadlinereminder.data.PeriodTime
 import com.balance.deadlinereminder.data.ThemeMode
 import com.balance.deadlinereminder.data.humanDuration
 import com.balance.deadlinereminder.domain.WeekCalc
+import com.balance.deadlinereminder.mcp.McpPermissionMode
+import androidx.compose.runtime.collectAsState
 import java.time.LocalDate
 
 @Composable
@@ -231,10 +234,20 @@ fun SettingsScreen(
                 ThemeMode.LIGHT -> "浅色"
                 ThemeMode.DARK -> "深色"
             }
+            val mcpContainer = remember { AppContainer.get(context) }
+            val mcpConfig by mcpContainer.mcpConfigStore.configFlow.collectAsState()
+            val mcpStatus by mcpContainer.mcpServer.statusFlow.collectAsState()
+            val mcpSummary = if (mcpStatus.running) {
+                val modeText = if (mcpConfig.permissionMode == McpPermissionMode.READ_WRITE) "可写" else "只读"
+                "运行中 · 127.0.0.1:${mcpStatus.port}（$modeText）"
+            } else {
+                "已关闭 · 受控开放课表空档与 DDL 闹钟"
+            }
             val menuItems = listOf(
                 "课表" to "已录入 ${courses.size} 门课 · 网格查看与图片导入",
                 "学期与作息" to "开学日、教学周校准与 ${settings.periods.size} 节时间",
                 "任务" to if (settings.digestEnabled) "每日 ${clockText(settings.digestMinute)} 早上播报" else "每日播报已关闭",
+                "AI 与 MCP 接口" to mcpSummary,
                 "外观" to themeLabel,
                 "天气" to "可选逐日预报（Open-Meteo）",
                 "数据备份" to "导出或恢复本地 planner.txt",
@@ -281,6 +294,8 @@ fun SettingsScreen(
         HorizontalDivider(Modifier.padding(bottom = 8.dp))
 
         if (secondaryPage == "天气") WeatherSettings()
+
+        if (secondaryPage == "AI 与 MCP 接口") McpSettingsPanel()
 
         if (secondaryPage == "外观") {
             val modes = listOf(

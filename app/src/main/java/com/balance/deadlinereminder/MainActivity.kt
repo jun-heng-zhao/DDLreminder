@@ -17,10 +17,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -41,7 +40,8 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val view = LocalView.current
             val store = remember { Store.get(context) }
-            var themeMode by remember { mutableStateOf(store.settings.themeMode) }
+            val scheduleData by store.dataFlow.collectAsState()
+            val themeMode = scheduleData.settings.themeMode
             val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
                             permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     }
-                    AppRoot(onThemeModeChange = { themeMode = it })
+                    AppRoot(onThemeModeChange = { })
                 }
             }
         }

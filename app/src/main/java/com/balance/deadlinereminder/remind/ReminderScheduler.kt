@@ -8,6 +8,7 @@ import android.os.Build
 import com.balance.deadlinereminder.MainActivity
 import com.balance.deadlinereminder.data.Store
 import com.balance.deadlinereminder.data.nextTaskRefreshAt
+import com.balance.deadlinereminder.domain.PlannerRepository
 import com.balance.deadlinereminder.domain.WeekCalc
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -41,15 +42,14 @@ object ReminderScheduler {
 
     private data class Alarm(val code: Int, val atMillis: Long, val intent: Intent)
 
-    fun reschedule(context: Context) {
+    fun reschedule(context: Context, repository: PlannerRepository = Store.get(context)) {
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         cancelAll(context)
 
-        val store = Store.get(context)
         val now = LocalDateTime.now()
-        store.refreshDailyTasks(now)
+        repository.refreshDailyTasks(now)
         val nowMillis = System.currentTimeMillis()
-        val settings = store.settings
+        val settings = repository.settings
         val alarms = mutableListOf<Alarm>()
         val used = mutableSetOf<Int>()
 
@@ -63,7 +63,7 @@ object ReminderScheduler {
         }
 
         // 1. 上课提醒
-        WeekCalc.upcoming(store.courses, settings, now, HORIZON_DAYS).forEach { occ ->
+        WeekCalc.upcoming(repository.courses, settings, now, HORIZON_DAYS).forEach { occ ->
             val lead = WeekCalc.reminderMinutes(occ.course, settings)
             add(
                 group = 1,
@@ -74,13 +74,13 @@ object ReminderScheduler {
         }
 
         // 2. DDL 提醒：手填时刻是唯一提醒点，没填才用截止前一天；已过点的提醒不补发。
-        store.tasks.filter { !it.done && !it.daily }.forEach { task ->
+        repository.tasks.filter { !it.done && !it.daily }.forEach { task ->
             val remindAt = task.effectiveReminderAt ?: return@forEach
             add(3, task.id + "@remind", remindAt, deadlineIntent(context, task.id, remindAt))
         }
 
         // 3. 每日待办：每天在设定时刻各挂一条；当天已勾掉的由接收端静音。
-        store.tasks.filter { it.daily }.forEach { task ->
+        repository.tasks.filter { it.daily }.forEach { task ->
             val minute = task.dailyRemindMinute
             var date = now.toLocalDate()
             val horizon = now.plusDays(HORIZON_DAYS.toLong()).toLocalDate()

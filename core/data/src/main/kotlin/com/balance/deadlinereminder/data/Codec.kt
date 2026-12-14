@@ -1,12 +1,5 @@
 package com.balance.deadlinereminder.data
 
-/** 全部落盘数据：课表 + 设置 + DDL 任务。 */
-data class ScheduleData(
-    val courses: List<Course> = emptyList(),
-    val settings: AppSettings = AppSettings(),
-    val tasks: List<Task> = emptyList(),
-)
-
 /**
  * 落盘格式：每行一条记录，制表符分隔，首行是版本号。
  * 故意不用 JSON/Room —— 数据量极小，纯 Kotlin 实现可以直接跑 JVM 单测。

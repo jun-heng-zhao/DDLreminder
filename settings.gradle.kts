@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "DeadlineReminder"
-include(":app")
+include(":core:model", ":core:domain", ":core:data", ":core:mcp", ":app")
