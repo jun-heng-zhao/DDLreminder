@@ -2,6 +2,19 @@
 
 本文件记录 `DDL 提醒`（`com.balance.deadlinereminder`）各版本的重要功能变更、问题修复与构建调整。
 
+## [1.1.0] - 2026-12-14
+
+### 架构重构与能力开放
+
+- **Gradle 五模块物理拆分**：将原单模块 `:app` 拆分为 `:core:model`、`:core:domain`、`:core:data`、`:core:mcp` 与 `:app`，抽离 `PlannerRepository`、`ReminderTriggerPort` 与轻量装配器 `AppContainer`，并让 `AppRoot` 与 `MainActivity` 统一订阅 `dataFlow`，消除课程/设置局部状态与任务流的不对称。
+- **空档与冲突核验引擎（`FreeSlotEngine`）**：支持扣除单双周课程与法定调休后计算连续可用学习窗口，并对拟定 DDL/提醒进行撞课、放假/待安排调休、已过期及同日任务堆积核验。
+- **受控本地 MCP 接口服务**：在 `:core:mcp` 实现标准 MCP JSON-RPC 2.0 处理器与仅绑定 `127.0.0.1` 的 HTTP（`POST /mcp`）/ SSE（`GET /sse` + `POST /messages`）双模服务，开放 7 项工具与 2 项资源；Android 端新增 `McpForegroundService`（支持开机/更新自动恢复）、`McpConfigStore`（配置存私有 `SharedPreferences`，不进 `planner.txt`）与设置二级页「AI 与 MCP 接口」（支持服务开关、只读/可写权限分级、免令牌客户端配置复制与调用审计日志）。
+
+### 验证与包体
+
+- 5 个模块共 14 个测试类 120 项 JVM 与回环 TCP 集成测试全部通过（总耗时 0.497 s），Debug/Release 构建与 `lintDebug`（0 错误）均通过。
+- Release APK 体积由 v1.0.9 的 `15.16 MiB` 微增至 `15.22 MiB`（`15,959,319` 字节，增量约 64 KiB）。
+
 ## [1.0.9] - 2026-12-11
 
 ### 新增与优化
